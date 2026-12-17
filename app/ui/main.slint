@@ -1,0 +1,221 @@
+import { Glyphs, Icons, Mdi, Palette } from "widgets.slint";
+import { I18n } from "i18n.slint";
+import { LanguageRow, NetworkRow, PrinterRow, SetupPage } from "setup.slint";
+import {
+    ConfirmDialog, Dash, FilamentPage, HomePage, LaneDialog, LaneRow, MacroRow, SettingsPage,
+    ShortcutsPage, TunePage, TuneRow, UnitRow, ValueDialog
+} from "pages.slint";
+export { Dash, Glyphs, I18n, Icons, LaneRow, LanguageRow, MacroRow, NetworkRow, PrinterRow, TuneRow, UnitRow }
+
+component RailItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> selected;
+    callback clicked;
+    vertical-stretch: 1;
+    accessible-role: tab;
+    accessible-label: root.name;
+    background: touch.pressed ? Palette.raised : transparent;
+    Rectangle {
+        x: 0px;
+        width: 3px;
+        background: root.selected ? Palette.accent : transparent;
+    }
+    Mdi { text: root.icon; color: root.selected ? Palette.accent : Palette.muted; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component MainWindow inherits Window {
+    title: "Moondash SC01 Plus";
+    width: 480px;
+    height: 320px;
+    background: Palette.background;
+    default-font-family: "Noto Sans";
+    default-font-size: 14px;
+
+    // "home", "tune", "filament", "settings" or "shortcuts".
+    in-out property <string> page: "home";
+    // What the open dialog asks, or nothing.
+    in-out property <string> dialog;
+    in-out property <LaneRow> lane;
+    in-out property <TuneRow> tuning;
+    out property <bool> camera-shown: root.page == "home" && !root.setup && !Dash.asleep;
+
+    in-out property <bool> setup;
+    in-out property <bool> guided;
+    in-out property <int> setup-step;
+    in property <[LanguageRow]> languages;
+    in property <string> language-name;
+    in property <string> wifi-name;
+    in property <string> address;
+    in property <[NetworkRow]> networks;
+    in property <bool> scanning;
+    in property <string> scan-error;
+    in property <[PrinterRow]> printers;
+    in property <bool> searching;
+    in property <float> search-progress;
+    in property <string> task-title;
+    in property <string> task-error;
+    // The printer in use, and the address being typed.
+    in property <string> printer-host;
+    in-out property <string> host;
+    in-out property <string> editing;
+    callback set-language(string);
+    callback scan-wifi;
+    callback join(string, string);
+    callback find-printers;
+    callback use-printer(string, bool);
+    callback dismiss-task;
+    callback setup-closed;
+    pure callback without-last(string) -> string;
+
+    public function open-setup(step: int) {
+        root.editing = "";
+        root.setup-step = step;
+        root.setup = true;
+        if step == 2 { root.scan-wifi(); }
+        if step == 3 { root.find-printers(); }
+    }
+    public function close-setup() {
+        root.editing = "";
+        root.setup = false;
+        root.guided = false;
+        root.setup-closed();
+    }
+
+    if !root.setup: HorizontalLayout {
+        Rectangle {
+            width: 56px;
+            background: Palette.surface;
+            VerticalLayout {
+                RailItem { icon: Icons.home; name: "home"; selected: root.page == "home"; clicked => { root.page = "home"; } }
+                RailItem { icon: Icons.tune; name: "tune"; selected: root.page == "tune"; clicked => { root.page = "tune"; } }
+                if Dash.has-afc: RailItem { icon: Icons.filament; name: "filament"; selected: root.page == "filament"; clicked => { root.page = "filament"; } }
+                RailItem { icon: Icons.cog; name: "settings"; selected: root.page == "settings" || root.page == "shortcuts"; clicked => { root.page = "settings"; } }
+            }
+        }
+        Rectangle {
+            clip: true;
+            if root.page == "home": HomePage {
+                ask(what) => { root.dialog = what; }
+                open-filament => { root.page = "filament"; }
+            }
+            if root.page == "filament": FilamentPage {
+                open-lane(lane) => { root.lane = lane; root.dialog = "lane"; }
+            }
+            if root.page == "tune": TunePage {
+                change(entry) => { root.tuning = entry; root.dialog = "tune"; }
+            }
+            if root.page == "settings": SettingsPage {
+                language-name: root.language-name;
+                wifi-name: root.wifi-name;
+                address: root.address;
+                host: root.printer-host;
+                open-setup(step) => { root.open-setup(step); }
+                open-shortcuts => { root.page = "shortcuts"; }
+                ask(what) => { root.dialog = what; }
+            }
+            if root.page == "shortcuts": ShortcutsPage {
+                close => { root.page = "settings"; }
+            }
+        }
+    }
+
+    if root.dialog == "cancel": ConfirmDialog {
+        title: I18n.text("cancel_question");
+        detail: I18n.text("cancel_detail");
+        accept: I18n.text("cancel_print");
+        refuse: I18n.text("keep_printing");
+        accepted => { Dash.cancel-print(); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "restart": ConfirmDialog {
+        title: I18n.text("restart_question");
+        detail: I18n.text("restart_detail");
+        accept: I18n.text("restart");
+        accepted => { Dash.restart(); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "reset": ConfirmDialog {
+        title: I18n.text("reset_question");
+        detail: I18n.text("reset_detail");
+        accept: I18n.text("reset");
+        accepted => { Dash.reset(); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "nozzle": ValueDialog {
+        title: I18n.text("nozzle");
+        highest: 300;
+        presets: [0, 200, 220, 240, 260];
+        init => { self.value = Dash.nozzle-set; }
+        chosen(value) => { Dash.heat("extruder", value); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "bed": ValueDialog {
+        title: I18n.text("bed");
+        highest: 120;
+        presets: [0, 60, 80, 100, 110];
+        init => { self.value = Dash.bed-set; }
+        chosen(value) => { Dash.heat("heater_bed", value); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "speed": ValueDialog {
+        title: I18n.text("speed");
+        unit: "%";
+        lowest: 10;
+        highest: 300;
+        presets: [50, 75, 100, 125, 150];
+        init => { self.value = Dash.speed-set; }
+        chosen(value) => { Dash.set-speed(value); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "tune": ValueDialog {
+        title: root.tuning.name;
+        unit: root.tuning.unit;
+        scale: root.tuning.scale;
+        small-step: root.tuning.small-step;
+        large-step: root.tuning.large-step;
+        lowest: root.tuning.lowest;
+        highest: root.tuning.highest;
+        presets: root.tuning.presets;
+        init => { self.value = root.tuning.current; }
+        chosen(value) => { Dash.set-tune(root.tuning.key, value); }
+        closed => { root.dialog = ""; }
+    }
+    if root.dialog == "lane": LaneDialog {
+        lane: root.lane;
+        closed => { root.dialog = ""; }
+    }
+    if Dash.notice != "": ConfirmDialog {
+        title: I18n.text("message");
+        detail: Dash.notice;
+        refuse: I18n.text("close");
+        closed => { Dash.dismiss-notice(); }
+    }
+
+    if root.setup: SetupPage {
+        step: root.setup-step;
+        guided: root.guided;
+        languages: root.languages;
+        wifi-name: root.wifi-name;
+        address: root.address;
+        printer-host: root.printer-host;
+        networks: root.networks;
+        scanning: root.scanning;
+        scan-error: root.scan-error;
+        printers: root.printers;
+        searching: root.searching;
+        search-progress: root.search-progress;
+        task-title: root.task-title;
+        task-error: root.task-error;
+        host <=> root.host;
+        editing <=> root.editing;
+        go(step) => { root.open-setup(step); }
+        set-language(code) => { root.set-language(code); }
+        join(ssid, password) => { root.join(ssid, password); }
+        use-printer(host, force) => { root.use-printer(host, force); }
+        dismiss-task => { root.dismiss-task(); }
+        close => { root.close-setup(); }
+        without-last(text) => { root.without-last(text) }
+    }
+}

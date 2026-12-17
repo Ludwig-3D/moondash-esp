@@ -1,0 +1,105 @@
+import { I18n } from "i18n.slint";
+import { Icons, Label, Palette, Tile } from "widgets.slint";
+
+// Full-screen text entry, a smaller version of Moondash's touch keyboard.
+export component Keyboard inherits Rectangle {
+    in property <string> title;
+    in property <bool> secret;
+    in-out property <string> value;
+    pure callback without-last(string) -> string;
+    // Opens with the digits, for addresses.
+    in property <bool> numbers-first;
+    in property <string> done-label: I18n.text("done");
+    callback done;
+    callback cancelled;
+
+    private property <int> mode: root.numbers-first ? 1 : 0;
+    private property <bool> shifted;
+    private property <bool> revealed;
+    private property <length> gap: 5px;
+    private property <length> inset: 6px;
+    private property <length> key-width: (root.width - 2 * root.inset - 9 * root.gap) / 10;
+    private property <length> key-height: 50px;
+    private property <[[string]]> keys: mode == 0 ? [
+        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+        ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
+        ["shift", "z", "x", "c", "v", "b", "n", "m", "erase"],
+    ] : mode == 1 ? [
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["-", "/", ":", ";", "(", ")", "$", "&", "@", "\""],
+        [".", ",", "?", "!", "'", "_", "erase"],
+    ] : [
+        ["[", "]", "{", "}", "#", "%", "^", "*", "+", "="],
+        ["_", "\\", "|", "~", "<", ">", "`", "§", "€", "£"],
+        ["ä", "ö", "ü", "Ä", "Ö", "Ü", "ß", "erase"],
+    ];
+
+    background: Palette.background;
+    TouchArea {}
+
+    VerticalLayout {
+        padding: root.inset;
+        spacing: root.gap;
+        alignment: space-between;
+
+        HorizontalLayout {
+            height: 22px;
+            padding-left: 6px;
+            Label { text: root.title; font-weight: 600; }
+        }
+        HorizontalLayout {
+            height: 44px;
+            spacing: root.gap;
+            Rectangle {
+                border-radius: 6px;
+                background: Palette.surface;
+                clip: true;
+                TextInput {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: root.value;
+                    read-only: true;
+                    enabled: false;
+                    single-line: true;
+                    input-type: root.secret && !root.revealed ? password : text;
+                    color: Palette.ink;
+                    font-size: 16px;
+                    vertical-alignment: center;
+                }
+            }
+            if root.secret: Tile {
+                width: 96px;
+                label: root.revealed ? I18n.text("hide") : I18n.text("show");
+                clicked => { root.revealed = !root.revealed; }
+            }
+        }
+        for row in root.keys: HorizontalLayout {
+            height: root.key-height;
+            alignment: center;
+            spacing: root.gap;
+            for key in row: Tile {
+                width: key == "shift" || key == "erase" ? root.key-width * 1.5 : root.key-width;
+                fill: key == "shift" && root.shifted ? Palette.accent : Palette.raised;
+                icon: key == "shift" ? Icons.shift : key == "erase" ? Icons.backspace : "";
+                label: root.shifted && root.mode == 0 ? key.to-uppercase() : key;
+                clicked => {
+                    if key == "shift" { root.shifted = !root.shifted; }
+                    else if key == "erase" { root.value = root.without-last(root.value); }
+                    else { root.value += self.label; root.shifted = false; }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: root.key-height;
+            spacing: root.gap;
+            Tile {
+                width: 76px;
+                label: root.mode == 0 ? "123" : root.mode == 1 ? "#+=" : "ABC";
+                clicked => { root.mode = mod(root.mode + 1, 3); root.shifted = false; }
+            }
+            Tile { label: I18n.text("space"); horizontal-stretch: 1; clicked => { root.value += " "; } }
+            Tile { width: 98px; label: I18n.text("cancel"); clicked => { root.cancelled(); } }
+            Tile { width: 98px; label: root.done-label; fill: Palette.accent; clicked => { root.done(); } }
+        }
+    }
+}

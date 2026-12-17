@@ -1,0 +1,4 @@
+target/
+.embuild/
+.idea/
+simulator-settings.json

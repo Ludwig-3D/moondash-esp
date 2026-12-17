@@ -1,0 +1,267 @@
+import { Dialog, Icons, Label, ListRow, Mdi, Palette, Tile } from "widgets.slint";
+import { I18n } from "i18n.slint";
+import { Keyboard } from "keyboard.slint";
+
+export struct NetworkRow {
+    ssid: string,
+    strength: int,
+    secured: bool,
+    current: bool,
+}
+
+export struct PrinterRow {
+    name: string,
+    detail: string,
+    host: string,
+}
+
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> name;
+    in property <bool> active;
+    in property <bool> done;
+    horizontal-stretch: 0;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: root.active ? Palette.accent : root.done ? Palette.success : Palette.raised;
+            if root.done && !root.active: Mdi { text: Icons.check; font-size: 16px; }
+            if !root.done || root.active: Label { text: root.number; horizontal-alignment: center; font-weight: 600; }
+        }
+    }
+    Label {
+        text: root.name;
+        font-size: 16px;
+        font-weight: 600;
+        color: root.active ? Palette.ink : Palette.muted;
+        horizontal-stretch: 0;
+    }
+}
+
+export struct LanguageRow {
+    code: string,
+    name: string,
+}
+
+export component SetupPage inherits Rectangle {
+    // 1 is the language, 2 Wi-Fi, 3 the printer, and 4 the end of the first setup.
+    in property <int> step;
+    // All steps in a row, instead of changing one of the settings.
+    in property <bool> guided;
+    in property <[LanguageRow]> languages;
+    in property <string> wifi-name;
+    in property <string> address;
+    in property <string> printer-host;
+    in property <[NetworkRow]> networks;
+    in property <bool> scanning;
+    in property <string> scan-error;
+    in property <[PrinterRow]> printers;
+    in property <bool> searching;
+    in property <float> search-progress;
+    in property <string> task-title;
+    in property <string> task-error;
+    in-out property <string> host;
+    in-out property <string> editing;
+    callback go(int);
+    callback set-language(string);
+    callback join(string, string);
+    callback use-printer(string, bool);
+    callback dismiss-task;
+    callback close;
+    pure callback without-last(string) -> string;
+
+    private property <string> ssid;
+    private property <string> password;
+    private property <string> chosen-host;
+    private property <bool> busy: root.step == 2 ? root.scanning : root.searching;
+
+    background: Palette.background;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            height: 40px;
+            spacing: 10px;
+            if root.guided: Step { number: "1"; name: I18n.text("language"); active: root.step == 1; done: root.step > 1; }
+            if root.guided: Step { number: "2"; name: I18n.text("wifi"); active: root.step == 2; done: root.wifi-name != ""; }
+            if root.guided: Step { number: "3"; name: I18n.text("printer"); active: root.step == 3; done: root.step > 3; }
+            if !root.guided: Tile { width: 48px; icon: Icons.back; clicked => { root.close(); } }
+            if !root.guided: Label {
+                text: root.step == 1 ? I18n.text("language") : root.step == 2 ? I18n.text("wifi") : I18n.text("printer");
+                font-size: 20px;
+                font-weight: 600;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.step == 2 || root.step == 3: Tile { width: 48px; icon: Icons.refresh; enabled: !root.busy; clicked => { root.go(root.step); } }
+        }
+
+        if root.guided && (root.step == 1 || root.step == 4): VerticalLayout {
+            height: 50px;
+            Label { text: root.step == 1 ? I18n.text("welcome") : I18n.text("all_set"); font-size: 20px; font-weight: 600; }
+            Label { text: root.step == 1 ? I18n.text("welcome_detail") : I18n.text("all_set_detail"); color: Palette.muted; }
+        }
+        if root.step < 4: Label {
+            height: 20px;
+            color: root.step == 2 && root.scan-error != "" ? Palette.error : Palette.muted;
+            text: root.step == 1 ? I18n.text("choose_language")
+                : root.step == 2
+                ? (root.scanning ? I18n.text("searching_networks") : root.scan-error != "" ? root.scan-error
+                    : root.wifi-name != "" ? I18n.text("connected_to") + " " + root.wifi-name + " (" + root.address + ")" : I18n.text("choose_network"))
+                : (root.searching ? I18n.text("searching_printers") + " " + round(root.search-progress * 100) + "%"
+                    : root.wifi-name == "" ? I18n.text("waiting_wifi")
+                    : root.printers.length == 0 ? I18n.text("no_printer") : I18n.text("choose_printer"));
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                alignment: start;
+                spacing: 6px;
+                for language in root.step == 1 ? root.languages : []: ListRow {
+                    icon: Icons.language;
+                    title: language.name;
+                    trailing: I18n.language == language.code ? Icons.check : "";
+                    trailing-color: Palette.success;
+                    clicked => {
+                        root.set-language(language.code);
+                        if !root.guided { root.close(); }
+                    }
+                }
+                for network in root.step == 2 ? root.networks : []: ListRow {
+                    icon: network.strength >= 4 ? Icons.wifi-4 : network.strength == 3 ? Icons.wifi-3
+                        : network.strength == 2 ? Icons.wifi-2 : Icons.wifi-1;
+                    title: network.ssid;
+                    trailing: network.current ? Icons.check : network.secured ? Icons.lock : "";
+                    trailing-color: network.current ? Palette.success : Palette.muted;
+                    clicked => {
+                        if network.current { if root.guided { root.go(3); } else { root.close(); } }
+                        else {
+                            root.ssid = network.ssid;
+                            root.password = "";
+                            if network.secured { root.editing = "password"; }
+                            else { root.join(network.ssid, ""); }
+                        }
+                    }
+                }
+                if root.step == 4: ListRow { icon: Icons.wifi-4; title: root.wifi-name; detail: root.address; trailing: Icons.check; trailing-color: Palette.success; }
+                if root.step == 4: ListRow { icon: Icons.printer; title: I18n.text("printer"); detail: root.printer-host; trailing: Icons.check; trailing-color: Palette.success; }
+                for printer in root.step == 3 ? root.printers : []: ListRow {
+                    icon: Icons.printer;
+                    title: printer.name;
+                    detail: printer.detail;
+                    trailing: Icons.chevron-right;
+                    clicked => {
+                        root.chosen-host = printer.host;
+                        root.use-printer(printer.host, false);
+                    }
+                }
+            }
+        }
+
+        if root.step == 4: HorizontalLayout {
+            height: 46px;
+            alignment: end;
+            Tile { width: 150px; label: I18n.text("start"); fill: Palette.accent; clicked => { root.close(); } }
+        }
+        if root.step == 1 && root.guided: HorizontalLayout {
+            height: 46px;
+            alignment: end;
+            Tile {
+                width: 150px; label: I18n.text("next"); fill: Palette.accent;
+                // Also keeps the language that was already selected.
+                clicked => { root.set-language(I18n.language); root.go(2); }
+            }
+        }
+        if root.step == 2: HorizontalLayout {
+            height: 46px;
+            spacing: 10px;
+            if root.guided: Tile { width: 100px; label: I18n.text("back"); clicked => { root.go(1); } }
+            Tile {
+                label: I18n.text("hidden_network");
+                horizontal-stretch: 1;
+                clicked => { root.ssid = ""; root.password = ""; root.editing = "ssid"; }
+            }
+            if root.guided: Tile {
+                width: 110px; label: I18n.text("next"); fill: Palette.accent;
+                enabled: root.wifi-name != "";
+                clicked => { root.go(3); }
+            }
+        }
+        if root.step == 3: HorizontalLayout {
+            height: 46px;
+            spacing: 10px;
+            if root.guided: Tile { width: 100px; label: I18n.text("back"); clicked => { root.go(2); } }
+            Tile { label: I18n.text("enter_address"); horizontal-stretch: 1; clicked => { root.editing = "host"; } }
+        }
+    }
+
+    if root.editing == "ssid": Keyboard {
+        title: I18n.text("hidden_name");
+        value <=> root.ssid;
+        done-label: I18n.text("next");
+        without-last(text) => { root.without-last(text) }
+        done => { if root.ssid != "" { root.editing = "password"; } }
+        cancelled => { root.editing = ""; }
+    }
+    if root.editing == "password": Keyboard {
+        title: I18n.text("password_for") + " " + root.ssid;
+        secret: true;
+        value <=> root.password;
+        done-label: I18n.text("join");
+        without-last(text) => { root.without-last(text) }
+        done => { root.editing = ""; root.join(root.ssid, root.password); }
+        cancelled => { root.editing = ""; }
+    }
+    if root.editing == "host": Keyboard {
+        title: I18n.text("address_title");
+        numbers-first: true;
+        value <=> root.host;
+        done-label: I18n.text("check");
+        without-last(text) => { root.without-last(text) }
+        done => {
+            if root.host != "" {
+                root.editing = "";
+                root.chosen-host = root.host;
+                root.use-printer(root.host, false);
+            }
+        }
+        cancelled => { root.editing = ""; }
+    }
+
+    if root.task-title != "" && root.task-error == "": Dialog {
+        card-height: 110px;
+        Label { text: root.task-title + "…"; font-size: 16px; horizontal-alignment: center; }
+    }
+    if root.task-error != "": Dialog {
+        title: root.step == 2 ? I18n.text("couldnt_connect") : I18n.text("couldnt_use");
+        title-color: Palette.error;
+        Text { text: root.task-error; color: Palette.ink; font-size: 14px; wrap: word-wrap; vertical-stretch: 1; }
+        HorizontalLayout {
+            height: 46px;
+            spacing: 10px;
+            Tile { label: I18n.text("cancel"); horizontal-stretch: 1; clicked => { root.dismiss-task(); } }
+            if root.step == 3: Tile {
+                label: I18n.text("use_anyway");
+                horizontal-stretch: 1;
+                clicked => { root.use-printer(root.chosen-host, true); }
+            }
+            Tile {
+                label: root.step == 2 ? I18n.text("try_again") : I18n.text("edit");
+                fill: Palette.accent;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.dismiss-task();
+                    if root.step == 2 { root.editing = "password"; }
+                    else { root.host = root.chosen-host; root.editing = "host"; }
+                }
+            }
+        }
+    }
+}

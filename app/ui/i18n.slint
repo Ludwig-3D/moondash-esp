@@ -1,0 +1,10 @@
+// Texts come from src/locales; Rust implements the lookup.
+export global I18n {
+    in property <string> language: "en";
+    pure callback lookup(string, string) -> string;
+
+    // Naming the language here makes every text follow a change of it.
+    pure public function text(key: string) -> string {
+        return root.lookup(key, root.language);
+    }
+}

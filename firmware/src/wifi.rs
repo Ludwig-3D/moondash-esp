@@ -1,0 +1,157 @@
+//! The board's Wi-Fi radio.
+
+use esp_idf_svc::{
+    eventloop::{EspSubscription, EspSystemEventLoop, System},
+    hal::modem::Modem,
+    nvs::EspDefaultNvsPartition,
+    sys::{self, EspError},
+    wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiEvent},
+};
+use moondash_sc01_app::{
+    controller::WifiDriver,
+    locale::{tr, tr_with},
+    state::Network,
+};
+use std::{
+    net::Ipv4Addr,
+    sync::{
+        Arc,
+        atomic::{AtomicU16, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+const JOIN_TIMEOUT: Duration = Duration::from_secs(20);
+/// Access points sometimes turn down the first try.
+const ATTEMPTS: u32 = 3;
+
+pub struct Wifi {
+    driver: EspWifi<'static>,
+    /// Why the last connection ended; 0 while there is nothing to report.
+    reason: Arc<AtomicU16>,
+    _events: EspSubscription<'static, System>,
+}
+
+impl Wifi {
+    pub fn new(modem: Modem<'static>, partition: EspDefaultNvsPartition) -> Result<Self, EspError> {
+        let events = EspSystemEventLoop::take()?;
+        let reason = Arc::new(AtomicU16::new(0));
+        let subscription = events.subscribe::<WifiEvent, _>({
+            let reason = reason.clone();
+            move |event| {
+                if let WifiEvent::StaDisconnected(details) = event {
+                    reason.store(details.reason(), Ordering::Relaxed);
+                }
+            }
+        })?;
+        let mut driver = EspWifi::new(modem, events, Some(partition))?;
+        driver.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
+        driver.start()?;
+        Ok(Self {
+            driver,
+            reason,
+            _events: subscription,
+        })
+    }
+
+    fn connect(&mut self) -> Result<(), String> {
+        let deadline = Instant::now() + JOIN_TIMEOUT;
+        let mut reason = 0;
+        for _ in 0..ATTEMPTS {
+            self.reason.store(0, Ordering::Relaxed);
+            self.driver.connect().map_err(|error| error.to_string())?;
+            loop {
+                if self.address().is_some() {
+                    return Ok(());
+                }
+                reason = self.reason.load(Ordering::Relaxed);
+                if reason != 0 {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(tr("e_wifi_time").into());
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        Err(explain(reason))
+    }
+}
+
+impl WifiDriver for Wifi {
+    fn scan(&mut self) -> Result<Vec<Network>, String> {
+        let found = self.driver.scan().map_err(|error| error.to_string())?;
+        Ok(found
+            .into_iter()
+            .map(|network| Network {
+                ssid: network.ssid.as_str().to_owned(),
+                signal: network.signal_strength,
+                secured: network.auth_method != Some(AuthMethod::None),
+            })
+            .collect())
+    }
+
+    fn join(&mut self, ssid: &str, password: &str) -> Result<(), String> {
+        let configuration = Configuration::Client(ClientConfiguration {
+            ssid: ssid.try_into().map_err(|_| tr("e_ssid_long"))?,
+            password: password.try_into().map_err(|_| tr("e_password_long"))?,
+            auth_method: if password.is_empty() {
+                AuthMethod::None
+            } else {
+                AuthMethod::WPA2Personal
+            },
+            ..Default::default()
+        });
+        self.leave();
+        self.driver
+            .set_configuration(&configuration)
+            .map_err(|error| error.to_string())?;
+        let result = self.connect();
+        if result.is_err() {
+            // A connection attempt still running would block the next scan.
+            self.leave();
+        }
+        result
+    }
+
+    fn address(&mut self) -> Option<Ipv4Addr> {
+        if !self.driver.is_up().unwrap_or(false) {
+            return None;
+        }
+        self.driver
+            .sta_netif()
+            .get_ip_info()
+            .ok()
+            .map(|info| info.ip)
+    }
+}
+
+impl Wifi {
+    /// Waits for the disconnect, so its event isn't taken for the next join's failure.
+    fn leave(&mut self) {
+        let connected = self.driver.is_connected().unwrap_or(false);
+        self.reason.store(0, Ordering::Relaxed);
+        let _ = self.driver.disconnect();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while connected && self.reason.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+fn explain(reason: u16) -> String {
+    match u32::from(reason) {
+        sys::wifi_err_reason_t_WIFI_REASON_AUTH_EXPIRE
+        | sys::wifi_err_reason_t_WIFI_REASON_MIC_FAILURE
+        | sys::wifi_err_reason_t_WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT
+        | sys::wifi_err_reason_t_WIFI_REASON_AUTH_FAIL
+        | sys::wifi_err_reason_t_WIFI_REASON_HANDSHAKE_TIMEOUT => tr("e_wifi_password").into(),
+        sys::wifi_err_reason_t_WIFI_REASON_NO_AP_FOUND => tr("e_wifi_missing").into(),
+        sys::wifi_err_reason_t_WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY
+        | sys::wifi_err_reason_t_WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD => {
+            tr("e_wifi_security").into()
+        }
+        _ => tr_with("e_wifi_reason", reason),
+    }
+}

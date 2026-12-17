@@ -1,0 +1,148 @@
+// Colors and basic elements, matching Moondash's dark theme.
+// Regular has to come last: Slint embeds the last file of the default family as the
+// default font, and would otherwise leave the semibold one out.
+import "fonts/materialdesignicons.ttf";
+import "fonts/NotoSans-SemiBold.ttf";
+import "fonts/NotoSans-Regular.ttf";
+
+export global Palette {
+    out property <color> accent: #2196f3;
+    out property <color> secondary: #54b6b2;
+    out property <color> background: #121212;
+    out property <color> surface: #212121;
+    out property <color> raised: #2f2f2f;
+    out property <color> divider: #454545;
+    out property <color> ink: #ffffff;
+    out property <color> muted: #bdbdbd;
+    out property <color> error: #cf6679;
+    out property <color> success: #4caf50;
+}
+
+// Only characters that occur in strings of the .slint files are embedded. These can also
+// turn up in translations and in text from the printer, such as file names.
+export global Glyphs {
+    out property <string> ascii: "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    out property <string> extra: "…äöüÄÖÜß€§°–—’“”„·×±µ²³ÀÁÂÃÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕØÙÚÛÝàáâãåæçèéêëìíîïñòóôõøùúûýÿŒœŠšŽžŁłĄąĆćĘęŃńŚśŹźŻżČčĎďĚěŇňŘřŤťŮůĐđĞğİıŞş";
+}
+
+export global Icons {
+    out property <string> tune: "\u{f1542}";
+    out property <string> macro: "\u{f0241}";
+    out property <string> home: "\u{f02dc}";
+    out property <string> camera: "\u{f05a0}";
+    out property <string> camera-next: "\u{f15d9}";
+    out property <string> filament: "\u{f195a}";
+    out property <string> pause: "\u{f03e4}";
+    out property <string> play: "\u{f040a}";
+    out property <string> stop: "\u{f04db}";
+    out property <string> fan: "\u{f0210}";
+    out property <string> speed: "\u{f04c5}";
+    out property <string> flow: "\u{f058c}";
+    out property <string> chamber: "\u{f050f}";
+    out property <string> language: "\u{f05ca}";
+    out property <string> brightness: "\u{f00df}";
+    out property <string> sleep: "\u{f0594}";
+    out property <string> restart: "\u{f0709}";
+    out property <string> reset: "\u{f0819}";
+    out property <string> about: "\u{f02fc}";
+    out property <string> minus: "\u{f0374}";
+    out property <string> plus: "\u{f0415}";
+    out property <string> back: "\u{f0141}";
+    out property <string> cog: "\u{f0493}";
+    out property <string> close: "\u{f0156}";
+    out property <string> chevron-down: "\u{f0140}";
+    out property <string> chevron-right: "\u{f0142}";
+    out property <string> backspace: "\u{f0b5c}";
+    out property <string> shift: "\u{f0636}";
+    out property <string> nozzle: "\u{f0e5b}";
+    out property <string> refresh: "\u{f0450}";
+    out property <string> check: "\u{f012c}";
+    out property <string> lock: "\u{f033e}";
+    out property <string> hidden: "\u{f06d1}";
+    out property <string> printer: "\u{f042b}";
+    out property <string> wifi-1: "\u{f091f}";
+    out property <string> wifi-2: "\u{f0922}";
+    out property <string> wifi-3: "\u{f0925}";
+    out property <string> wifi-4: "\u{f0928}";
+    out property <string> bed: "\u{f0438}";
+}
+
+export component Label inherits Text {
+    color: Palette.ink;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Mdi inherits Text {
+    font-family: "Material Design Icons";
+    font-size: 24px;
+    color: Palette.ink;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+export component Tile inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> fill: Palette.raised;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    border-radius: 6px;
+    background: touch.pressed ? root.fill.brighter(40%) : root.fill;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    if root.icon != "": Mdi { text: root.icon; opacity: root.enabled ? 1 : 0.4; }
+    if root.icon == "": Label { text: root.label; horizontal-alignment: center; font-size: 16px; opacity: root.enabled ? 1 : 0.4; }
+
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component ListRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> trailing;
+    in property <color> trailing-color: Palette.muted;
+    callback clicked;
+    height: 48px;
+    border-radius: 6px;
+    background: touch.pressed ? Palette.raised : Palette.surface;
+    accessible-role: button;
+    accessible-label: root.title;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Mdi { text: root.icon; width: 24px; }
+        Label { text: root.title; font-size: 16px; horizontal-stretch: 1; }
+        if root.detail != "": Label { text: root.detail; color: Palette.muted; horizontal-alignment: right; }
+        if root.trailing != "": Mdi { text: root.trailing; width: 24px; color: root.trailing-color; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Darkens the screen and centers a card on it.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <color> title-color: Palette.ink;
+    in property <length> card-height: 180px;
+    background: #000000b0;
+    TouchArea {}
+    Rectangle {
+        width: 400px;
+        height: root.card-height;
+        border-radius: 10px;
+        background: Palette.surface;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            if root.title != "": Label { text: root.title; height: 26px; font-size: 20px; font-weight: 600; color: root.title-color; }
+            @children
+        }
+    }
+}

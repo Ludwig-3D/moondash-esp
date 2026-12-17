@@ -1,0 +1,28 @@
+[package]
+name = "moondash-sc01-app"
+version = "0.1.0"
+description = "Moondash UI and Moonraker client shared by the SC01 Plus firmware and the simulator"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[features]
+default = ["desktop"]
+desktop = ["slint/std"]
+# Slint's std feature needs desktop font libraries that don't build for ESP-IDF.
+# Without it, only one thread may use Slint: the firmware's main task.
+embedded = ["slint/libm", "slint/unsafe-single-threaded"]
+
+[dependencies]
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "renderer-software"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+png = "0.18"
+zune-jpeg = "0.5"
