@@ -12,14 +12,14 @@ permissions:
 
 jobs:
   firmware:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     strategy:
       matrix:
         include:
           - board: wt32-sc01-plus
             chip: esp32s3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Check the version
         run: |
@@ -29,7 +29,9 @@ jobs:
             exit 1
           fi
 
-      - uses: esp-rs/xtensa-toolchain@v1.6
+      - uses: esp-rs/xtensa-toolchain@v1.7.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           default: true
           buildtargets: ${{ matrix.chip }}
@@ -40,7 +42,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libudev-dev
           cargo install --locked espflash
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: firmware/.embuild
           key: esp-idf-${{ matrix.board }}-${{ hashFiles('firmware/sdkconfig.defaults', 'firmware/boards/**', 'firmware/Cargo.lock') }}
@@ -54,6 +56,6 @@ jobs:
             target/xtensa-${{ matrix.chip }}-espidf/release/moondash-esp \
             ../moondash-esp-${{ matrix.board }}.bin
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3.0.5
         with:
           files: moondash-esp-${{ matrix.board }}.bin

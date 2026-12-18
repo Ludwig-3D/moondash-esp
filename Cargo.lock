@@ -2432,7 +2432,7 @@ name = "moondash-esp-app"
 version = "0.0.1"
 dependencies = [
  "log",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "png",
  "serde",
  "serde_json",

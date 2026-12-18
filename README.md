@@ -29,8 +29,8 @@ The setup on the screen has three steps:
    The search asks port 7125 of every address that shares the first three numbers
    with the board's own; printers elsewhere have to be entered.
 
-On Wi-Fi, the board identifies itself as `moondash-esp-<MAC>`, where `<MAC>` is its
-station MAC rendered as 12 uppercase hexadecimal digits.
+The board's DHCP hostname is `moondash-esp-<MAC>`, where `<MAC>` is its station
+MAC rendered as 12 uppercase hexadecimal digits.
 
 | Folder | Contents |
 | --- | --- |
@@ -88,6 +88,7 @@ To release, set `version` in the three `Cargo.toml` files and publish a GitHub r
 with a matching tag, such as `v0.0.2`: the release workflow builds each board's image
 and attaches it. The board can only see releases of a public repository. Every commit
 is checked by the CI workflow, which also keeps each board's image as an artifact.
+The self-hosted Actions runner must be version 2.327.1 or newer for the Node 24 actions.
 
 USB flashing clears the choice of app slot (`--erase-parts otadata`), so the flashed
 firmware runs even after an update ran from the other slot.

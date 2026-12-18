@@ -9,9 +9,9 @@ on:
 
 jobs:
   app:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -22,7 +22,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libfontconfig1-dev libudev-dev
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Format
         run: cargo fmt --all --check
@@ -34,7 +34,7 @@ jobs:
         run: cargo test
 
   firmware:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     strategy:
       matrix:
         include:
@@ -43,7 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: esp-rs/xtensa-toolchain@v1.6
+      - uses: esp-rs/xtensa-toolchain@v1.7.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         with:
           default: true
           buildtargets: ${{ matrix.chip }}
@@ -54,7 +56,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libudev-dev
           cargo install --locked espflash
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: firmware/.embuild
           key: esp-idf-${{ matrix.board }}-${{ hashFiles('firmware/sdkconfig.defaults', 'firmware/boards/**', 'firmware/Cargo.lock') }}
@@ -72,7 +74,7 @@ jobs:
             target/xtensa-${{ matrix.chip }}-espidf/release/moondash-esp \
             ../moondash-esp-${{ matrix.board }}.bin
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: moondash-esp-${{ matrix.board }}
           path: moondash-esp-${{ matrix.board }}.bin

@@ -3,9 +3,17 @@
 use esp_idf_svc::{
     eventloop::{EspSubscription, EspSystemEventLoop, System},
     hal::modem::Modem,
+    ipv4::{
+        ClientConfiguration as IpClientConfiguration, Configuration as IpConfiguration,
+        DHCPClientSettings,
+    },
+    netif::{EspNetif, NetifConfiguration, NetifStack},
     nvs::EspDefaultNvsPartition,
     sys::{self, EspError},
-    wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiEvent},
+    wifi::{
+        AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiDeviceId,
+        WifiDriver as EspWifiDriver, WifiEvent,
+    },
 };
 use moondash_esp_app::{
     controller::WifiDriver,
@@ -52,10 +60,23 @@ impl Wifi {
                 }
             }
         })?;
-        let mut driver = EspWifi::new(modem, events, Some(partition))?;
+        let wifi = EspWifiDriver::new(modem, events, Some(partition))?;
+        let hostname = hostname(wifi.get_mac(WifiDeviceId::Sta)?);
+        let sta_netif = EspNetif::new_with_conf(&NetifConfiguration {
+            ip_configuration: Some(IpConfiguration::Client(IpClientConfiguration::DHCP(
+                DHCPClientSettings {
+                    hostname: Some(hostname.as_str().try_into().unwrap()),
+                },
+            ))),
+            ..NetifConfiguration::wifi_default_client()
+        })?;
+        let mut driver = EspWifi::wrap_all(
+            wifi,
+            sta_netif,
+            #[cfg(esp_idf_esp_wifi_softap_support)]
+            EspNetif::new(NetifStack::Ap)?,
+        )?;
         driver.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
-        let hostname = hostname(driver.sta_netif().get_mac()?);
-        driver.sta_netif().set_hostname(Some(&hostname))?;
         driver.start()?;
         // Saving power turns the radio off and on all the time. The driver needs memory for
         // that each time and aborts without it, and the display isn't on a battery.
