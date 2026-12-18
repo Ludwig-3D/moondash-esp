@@ -31,6 +31,9 @@ CONFIG_ESP_COREDUMP_STACK_SIZE=1792
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
 CONFIG_HEAP_POISONING_LIGHT=y
 
+# Wi-Fi's task wakes for every packet of the camera stream; on the second core it
+# doesn't interrupt drawing on the first, where the UI runs.
+CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_1=y
 # Resolves printer names such as voron.local
 CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y
 
