@@ -59,6 +59,7 @@ pub enum Command {
         sleep_minutes: u8,
     },
     SetRotation(Rotation),
+    SetCameraFps(u8),
     SetShortcuts(Vec<Shortcut>),
     Restart,
     /// Forgets all settings and restarts.
@@ -137,6 +138,10 @@ impl Controller {
                 }
                 Some(Command::SetRotation(rotation)) => {
                     self.settings.rotation = rotation;
+                    self.save();
+                }
+                Some(Command::SetCameraFps(fps)) => {
+                    self.settings.camera_fps = fps;
                     self.save();
                 }
                 Some(Command::SetShortcuts(shortcuts)) => {

@@ -71,6 +71,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     );
     let start = crash::report();
     log::info!("{start}");
+    log::info!(
+        "camera: {} pictures/s, at most {}",
+        board::CAMERA_RATES.default,
+        board::CAMERA_RATES.max
+    );
     let Parts {
         mut display,
         mut touch,
@@ -102,7 +107,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     )?;
     let version = env!("CARGO_PKG_VERSION");
     moondash_esp_app::update::start(shared.clone(), Box::new(update::Ota), board::NAME, version)?;
-    let _timer = view::attach(&window, &settings, shared, commands);
+    let _timer = view::attach(&window, &settings, board::CAMERA_RATES, shared, commands);
     window.show().map_err(ui_error)?;
 
     // SAFETY: both only concern the current task, which runs until a restart.
@@ -192,7 +197,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             backlight.set(wanted)?;
             light = wanted;
         }
-        if window.get_page() != "dev" {
+        if window.get_page() != "dev" && !dash.get_usage_on_camera() {
             last_info = None;
             info_load = CpuLoad::default();
         } else if last_info.is_none_or(|at| at.elapsed() >= INFO_INTERVAL) {

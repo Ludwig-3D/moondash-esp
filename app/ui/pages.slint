@@ -329,6 +329,26 @@ component CameraBox inherits Rectangle {
         }
     }
     TouchArea { enabled: Dash.camera-count > 1; clicked => { Dash.next-camera(); } }
+    // CPU and memory use, for the developer page's option.
+    if Dash.usage-on-camera && Dash.device.shown: Rectangle {
+        x: 6px;
+        y: Dash.camera-count > 1 ? 36px : 6px;
+        width: usage.preferred-width;
+        height: 20px;
+        border-radius: 4px;
+        background: #000000a0;
+        usage := HorizontalLayout {
+            padding-left: 6px; padding-right: 6px;
+            Label {
+                font-size: 12px;
+                text: "CPU " + (Dash.device.cpu[0] < 0 ? "–" : Dash.device.cpu[0]) + " / "
+                    + (Dash.device.cpu[1] < 0 ? "–" : Dash.device.cpu[1]) + " %  RAM "
+                    + (Dash.device.ram-total > 0 ? Math.round(100 * Dash.device.ram-used / Dash.device.ram-total) : 0) + " %  PSRAM "
+                    + (Dash.device.psram-total > 0 ? Math.round(100 * Dash.device.psram-used / Dash.device.psram-total) : 0) + " %"
+                    + "  CAM " + (Dash.camera-rate != "" ? Dash.camera-rate : "–");
+            }
+        }
+    }
     // A reminder that what's shown isn't the printer.
     if Dash.simulating: Rectangle {
         x: parent.width - self.width - 6px;
@@ -614,6 +634,14 @@ export component SettingsPage inherits Rectangle {
                 can-lower: root.sleep-index > 0;
                 can-raise: root.sleep-index < root.sleep-choices.length - 1;
                 step(by) => { Dash.set-display(Dash.brightness, root.sleep-choices[root.sleep-index + by]); }
+            }
+            StepperRow {
+                narrow: root.width < 350px;
+                icon: Icons.camera; title: I18n.text("camera");
+                value: Dash.camera-fps + " fps";
+                can-lower: Dash.camera-fps > 1;
+                can-raise: Dash.camera-fps < Dash.camera-max-fps;
+                step(by) => { Dash.set-camera-fps(clamp(Dash.camera-fps + by, 1, Dash.camera-max-fps)); }
             }
             ListRow {
                 icon: Icons.orientation; title: I18n.text("orientation"); trailing: Icons.chevron-right;

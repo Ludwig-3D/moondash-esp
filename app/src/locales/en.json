@@ -51,6 +51,7 @@
   "dev_stack": "UI stack free",
   "dev_started": "Started after",
   "dev_uptime": "Up",
+  "dev_usage_on_camera": "Show usage on camera",
   "developer": "Developer",
   "done": "Done",
   "e_closed": "Moonraker closed the connection",

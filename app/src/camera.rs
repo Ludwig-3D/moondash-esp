@@ -17,6 +17,9 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_secs(4);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+/// How often the picture rate is measured, and logged.
+const RATE_INTERVAL: Duration = Duration::from_secs(2);
+const LOG_INTERVAL: Duration = Duration::from_secs(30);
 const MAX_PICTURE: usize = 512 * 1024;
 const MAX_HEAD: usize = 4 * 1024;
 const STACK_SIZE: usize = if cfg!(target_os = "espidf") {
@@ -69,8 +72,8 @@ impl Canvas {
         self
     }
 
-    /// Returns how often the decoder may halve the size, at most three times. A bit too
-    /// small is fine: it saves a lot of time and is hardly visible.
+    /// Returns how often the decoder may halve the size, at most three times, staying at
+    /// least as large as shown so the picture is never stretched.
     pub fn begin(&mut self, width: u32, height: u32) -> u32 {
         let (width, height) = (width.clamp(1, 8192), height.clamp(1, 8192));
         let sideways = self.turn.quarters % 2 == 1;
@@ -95,7 +98,7 @@ impl Canvas {
         };
         let halvings = (0..=3)
             .rev()
-            .find(|shift| (seen_x >> shift) * 4 >= fit_x * 3 && (seen_y >> shift) * 4 >= fit_y * 3)
+            .find(|shift| (seen_x >> shift) >= fit_x && (seen_y >> shift) >= fit_y)
             .unwrap_or(0);
         let map = |fit: u32, size: u32, seen: u32| -> Vec<u16> {
             let (size, seen) = ((size >> halvings).max(1), (seen >> halvings).max(1));
@@ -529,6 +532,7 @@ impl Inner {
         let mut source = None;
         let mut since = Instant::now();
         let mut count = 0;
+        let mut logged = Instant::now();
         while !self.stopped() {
             let started = Instant::now();
             let result = match source {
@@ -573,8 +577,13 @@ impl Inner {
                 output.picture = Some(canvas.finish());
                 output.problem = None;
                 let elapsed = since.elapsed();
-                if elapsed >= Duration::from_secs(5) {
+                if elapsed >= RATE_INTERVAL {
                     output.per_second = count as f32 / elapsed.as_secs_f32();
+                    count = 0;
+                    since = Instant::now();
+                }
+                if logged.elapsed() >= LOG_INTERVAL && output.per_second > 0.0 {
+                    logged = Instant::now();
                     log::info!(
                         "camera: {:.1} pictures/s; last {} KB, fetched in {} ms, decoded in {} ms; stack {}",
                         output.per_second,
@@ -583,8 +592,6 @@ impl Inner {
                         decoded.as_millis(),
                         crate::stack_left()
                     );
-                    count = 0;
-                    since = Instant::now();
                 }
             }
             while !self.stopped()

@@ -127,6 +127,12 @@ export component DevPage inherits Rectangle {
                 }
             }
             if Dash.device.shown: DeviceCard {}
+            ListRow {
+                icon: Icons.camera; title: I18n.text("dev_usage_on_camera");
+                trailing: Dash.usage-on-camera ? Icons.toggle-on : Icons.toggle-off;
+                trailing-color: Dash.usage-on-camera ? Palette.accent : Palette.muted;
+                clicked => { Dash.usage-on-camera = !Dash.usage-on-camera; }
+            }
             Text { text: I18n.text("dev_hint"); color: Palette.muted; font-size: 13px; wrap: word-wrap; }
             SimulationRow {
                 icon: Icons.printer; title: I18n.text("dev_print"); on: Dash.simulated[0];

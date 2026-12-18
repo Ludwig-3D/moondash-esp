@@ -119,7 +119,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         Box::new(SettingsFile),
     )?;
     let window = MainWindow::new()?;
-    let _timer = view::attach(&window, &settings, shared, commands);
+    let _timer = view::attach(
+        &window,
+        &settings,
+        moondash_esp_app::settings::CameraRates { default: 1, max: 2 },
+        shared,
+        commands,
+    );
     let turning = Timer::default();
     let weak = window.as_weak();
     let mut shown = None;

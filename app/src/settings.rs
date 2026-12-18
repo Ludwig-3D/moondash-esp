@@ -123,6 +123,22 @@ impl Rotation {
     }
 }
 
+/// The camera pictures per second the device's chip can manage: which one it starts
+/// with, and how many can be chosen at most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CameraRates {
+    pub default: u8,
+    pub max: u8,
+}
+
+impl CameraRates {
+    /// What's chosen, or the default if nothing is, within what the chip manages.
+    pub fn chosen(self, fps: u8) -> u8 {
+        let max = self.max.max(1);
+        if fps == 0 { self.default } else { fps }.clamp(1, max)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -135,6 +151,8 @@ pub struct Settings {
     pub brightness: u8,
     /// Minutes without a touch until the screen turns off; 0 keeps it on.
     pub sleep_minutes: u8,
+    /// Camera pictures per second; 0 for the chip's default.
+    pub camera_fps: u8,
     pub rotation: Rotation,
     /// Macros on the dashboard's action bar.
     pub shortcuts: Vec<Shortcut>,
@@ -149,6 +167,7 @@ impl Default for Settings {
             host: String::new(),
             brightness: 80,
             sleep_minutes: 0,
+            camera_fps: 0,
             rotation: Rotation::default(),
             shortcuts: Vec::new(),
         }

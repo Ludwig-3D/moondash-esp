@@ -224,6 +224,7 @@ fn main() {
         ("files-lane", &idle, "files", 0, "tool-lane"),
         ("files-mapped", &simulated, "files", 0, "file"),
         ("home-simulated", &simulated, "home", 0, ""),
+        ("home-usage", &printing, "home", 0, ""),
         ("tune-advance", &printing, "tune", 0, "tune"),
         ("settings", &printing, "settings", 0, ""),
         ("settings-update", &updatable, "settings", 0, ""),
@@ -284,7 +285,13 @@ fn main() {
         let (commands, _receiver) = std::sync::mpsc::channel();
         let window = MainWindow::new().unwrap();
         window.show().unwrap();
-        let _timer = view::attach(&window, &settings, shared, commands);
+        let _timer = view::attach(
+            &window,
+            &settings,
+            moondash_esp_app::settings::CameraRates { default: 1, max: 2 },
+            shared,
+            commands,
+        );
         window.set_page(page.into());
         if step != 0 {
             window.set_guided(step > 0);
@@ -292,7 +299,11 @@ fn main() {
             window.set_editing(detail.into());
         }
         let dash = window.global::<Dash>();
-        if page == "dev" {
+        dash.set_usage_on_camera(name == "home-usage");
+        if name == "home-usage" {
+            dash.set_camera_rate("1.9 fps".into());
+        }
+        if page == "dev" || name == "home-usage" {
             dash.set_device(DeviceInfo {
                 shown: true,
                 ram_used: 214,

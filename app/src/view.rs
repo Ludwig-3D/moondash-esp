@@ -6,7 +6,9 @@ use crate::{
     files::{Browser, Listing, Tool},
     locale::{self, LANGUAGES, tr, tr_with},
     printer::{Afc, Axis, Heater, JogDirection, JogStep, Lane, Leveling, Printer},
-    settings::{MAX_SHORTCUTS, MIN_BRIGHTNESS, Rotation, SHORTCUT_ICONS, Settings, Shortcut},
+    settings::{
+        CameraRates, MAX_SHORTCUTS, MIN_BRIGHTNESS, Rotation, SHORTCUT_ICONS, Settings, Shortcut,
+    },
     simulation::Scenario,
     state::{Link, Request, Save, Setup, Shared, State, Task, Wifi},
     thumbnail::Thumbnail,
@@ -32,7 +34,6 @@ const LAST_STEP: i32 = 4;
 const INTERVAL: Duration = Duration::from_millis(50);
 /// The shortest time between camera pictures. One a second is enough to watch a print,
 /// and more would keep the device too busy for touch.
-const CAMERA_INTERVAL: Duration = Duration::from_secs(1);
 /// The dashboard's thumbnail in pixels, and the color behind it.
 const THUMBNAIL: (u32, [u8; 3]) = (80, [0x2f; 3]);
 /// The size of the file cards' pictures in pixels: each takes 3 bytes a pixel.
@@ -55,6 +56,7 @@ const SWATCHES: [u32; 33] = [
 pub fn attach(
     window: &MainWindow,
     settings: &Settings,
+    camera_rates: CameraRates,
     shared: Shared,
     commands: Sender<Command>,
 ) -> Timer {
@@ -68,7 +70,14 @@ pub fn attach(
     attach_setup(window, settings, &shared, send.clone(), &language_changed);
     let camera_index = Rc::new(Cell::new(0));
     let shortcuts = Rc::new(RefCell::new(settings.shortcuts.clone()));
-    attach_pages(window, settings, &shared, send.clone(), &camera_index);
+    attach_pages(
+        window,
+        settings,
+        camera_rates,
+        &shared,
+        send.clone(),
+        &camera_index,
+    );
     attach_shortcuts(window, &shared, &shortcuts, send);
     attach_lanes(window, &shared);
     let files = attach_files(window, &shared);
@@ -619,6 +628,7 @@ fn show_language(window: &MainWindow, code: &str) {
 fn attach_pages(
     window: &MainWindow,
     settings: &Settings,
+    camera_rates: CameraRates,
     shared: &Shared,
     send: impl Fn(Command) + Clone + 'static,
     camera_index: &Rc<Cell<usize>>,
@@ -636,6 +646,18 @@ fn attach_pages(
     dash.set_brightness(settings.brightness.clamp(MIN_BRIGHTNESS, 100).into());
     dash.set_sleep_minutes(settings.sleep_minutes.into());
     dash.set_rotation(settings.rotation.degrees());
+    dash.set_camera_fps(camera_rates.chosen(settings.camera_fps).into());
+    dash.set_camera_max_fps(camera_rates.chosen(camera_rates.max).into());
+    dash.on_set_camera_fps({
+        let send = send.clone();
+        let weak = window.as_weak();
+        move |fps| {
+            let Some(window) = weak.upgrade() else { return };
+            let fps = camera_rates.chosen(fps.clamp(1, 255) as u8);
+            window.global::<Dash>().set_camera_fps(fps.into());
+            send(Command::SetCameraFps(fps));
+        }
+    });
     dash.on_rotate({
         let send = send.clone();
         let weak = window.as_weak();
@@ -1207,8 +1229,8 @@ type Space = (u32, u32);
 
 /// Runs the camera only while it is visible.
 struct Camera {
-    /// With the camera and the space it was started for.
-    feed: Option<(Feed, (usize, Space, bool))>,
+    /// With the camera, the space and the pictures per second it was started for.
+    feed: Option<(Feed, (usize, Space, bool, i32))>,
     index: Rc<Cell<usize>>,
 }
 
@@ -1224,10 +1246,13 @@ impl Camera {
             window.get_camera_height().max(1.0) as u32,
         );
         let cover = window.get_camera_cover();
+        let fps = dash
+            .get_camera_fps()
+            .clamp(1, dash.get_camera_max_fps().max(1));
         if self
             .feed
             .as_ref()
-            .is_some_and(|(_, running)| !wanted || *running != (index, space, cover))
+            .is_some_and(|(_, running)| !wanted || *running != (index, space, cover, fps))
         {
             self.feed = None;
             dash.set_camera_picture(Image::default());
@@ -1238,8 +1263,9 @@ impl Camera {
             return;
         }
         let Some((feed, _)) = &self.feed else {
-            match Feed::start(host, index, space, cover, CAMERA_INTERVAL) {
-                Ok(feed) => self.feed = Some((feed, (index, space, cover))),
+            let interval = Duration::from_secs(1) / fps as u32;
+            match Feed::start(host, index, space, cover, interval) {
+                Ok(feed) => self.feed = Some((feed, (index, space, cover, fps))),
                 Err(error) => {
                     if dash.get_camera_problem() != *error {
                         log::error!("camera: {error}");
@@ -1615,11 +1641,7 @@ fn show_motion(window: &MainWindow, levelings: &[Leveling], online: bool) {
         Vec::new()
     };
     let shown = dash.get_levelings();
-    if shown.row_count() == rows.len()
-        && shown
-            .iter()
-            .zip(&rows)
-            .all(|(shown, row)| shown == *row)
+    if shown.row_count() == rows.len() && shown.iter().zip(&rows).all(|(shown, row)| shown == *row)
     {
         return;
     }

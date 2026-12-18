@@ -192,6 +192,11 @@ export global Dash {
 
     in property <int> brightness: 80;
     in property <int> sleep-minutes;
+    // Camera pictures per second.
+    in property <int> camera-fps: 1;
+    // The most the device's chip manages.
+    in property <int> camera-max-fps: 1;
+    callback set-camera-fps(int);
     // 0, 90, 180 or 270 degrees.
     in property <int> rotation;
     in property <string> version;
@@ -207,6 +212,8 @@ export global Dash {
     in property <[bool]> simulated: [false, false, false, false];
     // Memory and the last crash, filled in by the device while the developer page shows.
     in property <DeviceInfo> device;
+    // Shows how busy the device is on top of the camera; until the next start.
+    in-out property <bool> usage-on-camera;
 
     // The print files of one folder ("" is the top one), and why there are none.
     in property <[FileRow]> files;
