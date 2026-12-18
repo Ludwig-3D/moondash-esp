@@ -29,6 +29,9 @@ The setup on the screen has three steps:
    The search asks port 7125 of every address that shares the first three numbers
    with the board's own; printers elsewhere have to be entered.
 
+On Wi-Fi, the board identifies itself as `moondash-esp-<MAC>`, where `<MAC>` is its
+station MAC rendered as 12 uppercase hexadecimal digits.
+
 | Folder | Contents |
 | --- | --- |
 | `app` | The Slint interface and Moonraker client, independent of the hardware |

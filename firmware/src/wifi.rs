@@ -26,6 +26,13 @@ const JOIN_TIMEOUT: Duration = Duration::from_secs(20);
 /// Access points sometimes turn down the first try.
 const ATTEMPTS: u32 = 3;
 
+fn hostname(mac: [u8; 6]) -> String {
+    format!(
+        "moondash-esp-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+    )
+}
+
 pub struct Wifi {
     driver: EspWifi<'static>,
     /// Why the last connection ended; 0 while there is nothing to report.
@@ -47,6 +54,8 @@ impl Wifi {
         })?;
         let mut driver = EspWifi::new(modem, events, Some(partition))?;
         driver.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
+        let hostname = hostname(driver.sta_netif().get_mac()?);
+        driver.sta_netif().set_hostname(Some(&hostname))?;
         driver.start()?;
         // Saving power turns the radio off and on all the time. The driver needs memory for
         // that each time and aborts without it, and the display isn't on a battery.
@@ -157,5 +166,18 @@ fn explain(reason: u16) -> String {
             tr("e_wifi_security").into()
         }
         _ => tr_with("e_wifi_reason", reason),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hostname;
+
+    #[test]
+    fn hostname_uses_all_mac_bytes_with_leading_zeroes() {
+        assert_eq!(
+            hostname([0x00, 0x01, 0x0A, 0x10, 0xAB, 0xFF]),
+            "moondash-esp-00010A10ABFF"
+        );
     }
 }
