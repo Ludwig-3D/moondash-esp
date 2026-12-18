@@ -64,7 +64,28 @@ export struct OptionRow {
 
 export struct MotionRow {
     label: string,
+    short: string,
+    icon: string,
     command: string,
+}
+
+// The device's memory and state, for the developer page. Sizes are in kilobytes.
+export struct DeviceInfo {
+    shown: bool,
+    ram-used: int,
+    ram-total: int,
+    // The least that was free since the start.
+    ram-lowest: int,
+    ram-largest: int,
+    psram-used: int,
+    psram-total: int,
+    stack-free: int,
+    // Load of each core in percent, or negative until measured.
+    cpu: [int],
+    uptime: string,
+    board: string,
+    started: string,
+    crash: string,
 }
 
 export struct Swatch {
@@ -185,7 +206,7 @@ export global Dash {
     in property <bool> simulating;
     in property <[bool]> simulated: [false, false, false, false];
     // Memory and the last crash, filled in by the device while the developer page shows.
-    in property <string> device-info;
+    in property <DeviceInfo> device;
 
     // The print files of one folder ("" is the top one), and why there are none.
     in property <[FileRow]> files;

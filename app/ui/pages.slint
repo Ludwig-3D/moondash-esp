@@ -108,95 +108,189 @@ export component TunePage inherits Rectangle {
     }
 }
 
-component AxisJogRow inherits Rectangle {
-    in property <string> axis;
-    in property <bool> homed;
-    callback jog(int);
-    height: 48px;
-    border-radius: 6px;
-    background: Palette.surface;
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 6px;
-        spacing: 8px;
-        Label { text: root.axis; width: 28px; font-size: 16px; font-weight: 600; }
-        Label { text: root.homed ? I18n.text("motion_homed") : I18n.text("motion_unhomed"); color: Palette.muted; horizontal-stretch: 1; }
-        Tile {
-            width: 58px;
-            height: 38px;
-            label: root.axis + " −";
-            enabled: Dash.motion-enabled && root.homed;
-            clicked => { root.jog(-1); }
+// One jog button: an arrow and the axis it moves, such as "Y+".
+component JogButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    border-radius: 8px;
+    background: touch.pressed && root.enabled ? Palette.accent : Palette.raised;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 0px;
+        padding-left: 2px;
+        padding-right: 2px;
+        opacity: root.enabled ? 1 : 0.35;
+        Mdi { text: root.icon; font-size: 30px; horizontal-alignment: center; }
+        Label { text: root.label; font-size: 12px; color: Palette.muted; horizontal-alignment: center; }
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// X and Y as a cross with homing in its middle, and Z beside it.
+component JogPad inherits HorizontalLayout {
+    in property <length> cell;
+    private property <bool> can-jog: Dash.motion-enabled;
+    spacing: 8px;
+    alignment: center;
+    GridLayout {
+        spacing: 6px;
+        Row {
+            Rectangle { width: root.cell; height: root.cell; }
+            JogButton {
+                width: root.cell; height: root.cell;
+                icon: Icons.arrow-up; label: "Y+";
+                enabled: root.can-jog && Dash.y-homed;
+                clicked => { Dash.motion-jog("Y", 1, Dash.motion-step); }
+            }
+            Rectangle { width: root.cell; height: root.cell; }
         }
-        Tile {
-            width: 58px;
-            height: 38px;
-            label: root.axis + " +";
-            enabled: Dash.motion-enabled && root.homed;
-            clicked => { root.jog(1); }
+        Row {
+            JogButton {
+                width: root.cell; height: root.cell;
+                icon: Icons.arrow-left; label: "X−";
+                enabled: root.can-jog && Dash.x-homed;
+                clicked => { Dash.motion-jog("X", -1, Dash.motion-step); }
+            }
+            Rectangle {
+                width: root.cell; height: root.cell;
+                border-radius: 8px;
+                background: home-touch.pressed ? Palette.accent.darker(25%) : Palette.accent;
+                opacity: root.can-jog ? 1 : 0.4;
+                accessible-role: button;
+                accessible-label: I18n.text("motion_home");
+                VerticalLayout {
+                    alignment: center;
+                    Mdi { text: Icons.home; font-size: 30px; color: #ffffff; horizontal-alignment: center; }
+                    Label { text: "XYZ"; font-size: 12px; color: #ffffff; horizontal-alignment: center; }
+                }
+                home-touch := TouchArea { enabled: root.can-jog; clicked => { Dash.motion-home(); } }
+            }
+            JogButton {
+                width: root.cell; height: root.cell;
+                icon: Icons.arrow-right; label: "X+";
+                enabled: root.can-jog && Dash.x-homed;
+                clicked => { Dash.motion-jog("X", 1, Dash.motion-step); }
+            }
+        }
+        Row {
+            Rectangle { width: root.cell; height: root.cell; }
+            JogButton {
+                width: root.cell; height: root.cell;
+                icon: Icons.arrow-down; label: "Y−";
+                enabled: root.can-jog && Dash.y-homed;
+                clicked => { Dash.motion-jog("Y", -1, Dash.motion-step); }
+            }
+            Rectangle { width: root.cell; height: root.cell; }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        JogButton {
+            width: root.cell;
+            icon: Icons.arrow-up; label: "Z+";
+            enabled: root.can-jog && Dash.z-homed;
+            clicked => { Dash.motion-jog("Z", 1, Dash.motion-step); }
+        }
+        JogButton {
+            width: root.cell;
+            icon: Icons.arrow-down; label: "Z−";
+            enabled: root.can-jog && Dash.z-homed;
+            clicked => { Dash.motion-jog("Z", -1, Dash.motion-step); }
+        }
+    }
+}
+
+// The jog distances, two or four to a row.
+component StepChooser inherits GridLayout {
+    in property <int> columns;
+    spacing: 6px;
+    for step in [0, 1, 2, 3]: Tile {
+        col: mod(step, root.columns);
+        row: floor(step / root.columns);
+        height: 38px;
+        label: step == 0 ? "0.1 mm" : step == 1 ? "1 mm" : step == 2 ? "5 mm" : "10 mm";
+        fill: Dash.motion-step == step ? Palette.accent : Palette.surface;
+        ink: Dash.motion-step == step ? #ffffff : Palette.ink;
+        clicked => { Dash.motion-step = step; }
+    }
+}
+
+// Shown above the arrows until the axes are homed.
+component HomeFirst inherits Label {
+    text: Dash.motion-enabled && (!Dash.x-homed || !Dash.y-homed || !Dash.z-homed) ? I18n.text("motion_home_first") : "";
+    height: self.text == "" ? 0px : 20px;
+    color: Palette.muted;
+    font-size: 13px;
+    horizontal-alignment: center;
+}
+
+// The leveling routines as icons with a short name, a few to a row.
+component LevelingList inherits VerticalLayout {
+    in property <int> columns;
+    spacing: 6px;
+    alignment: start;
+    Label { text: I18n.text("motion_leveling"); height: 20px; color: Palette.muted; font-weight: 600; }
+    if Dash.levelings.length == 0: Label {
+        text: I18n.text("motion_no_leveling");
+        color: Palette.muted;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+    GridLayout {
+        spacing: 6px;
+        for leveling[index] in Dash.levelings: JogButton {
+            col: mod(index, root.columns);
+            row: floor(index / root.columns);
+            height: 60px;
+            icon: leveling.icon;
+            label: leveling.short;
+            accessible-label: leveling.label;
+            enabled: Dash.motion-enabled;
+            clicked => { Dash.motion-level(leveling.command); }
         }
     }
 }
 
 export component MotionPage inherits Rectangle {
-    Flickable {
-        content-height: list.preferred-height;
-        list := VerticalLayout {
+    private property <bool> narrow: root.width < 400px;
+    // Landscape: the arrows on the left, distances and leveling on the right.
+    if !root.narrow: HorizontalLayout {
+        padding: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HomeFirst {}
+            JogPad { cell: min(60px, (root.height - 16px - 24px - 12px) / 3); }
+        }
+        Flickable {
+            horizontal-stretch: 1;
+            content-height: side.preferred-height;
+            side := VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+                Label { text: I18n.text("motion_step"); height: 20px; color: Palette.muted; font-weight: 600; }
+                StepChooser { columns: 2; }
+                LevelingList { columns: 2; padding-top: 4px; }
+            }
+        }
+    }
+    // Portrait: distances on top, the arrows below, then leveling.
+    if root.narrow: Flickable {
+        content-height: column.preferred-height;
+        column := VerticalLayout {
             padding: 8px;
             spacing: 6px;
             alignment: start;
-            Tile {
-                height: 44px;
-                label: I18n.text("motion_home");
-                fill: Palette.accent;
-                enabled: Dash.motion-enabled;
-                clicked => { Dash.motion-home(); }
-            }
-            Label { text: I18n.text("motion_step"); height: 22px; color: Palette.muted; font-weight: 600; }
-            HorizontalLayout {
-                spacing: 6px;
-                for step in [0, 1, 2, 3]: Tile {
-                    height: 38px;
-                    label: step == 0 ? "0.1 mm" : step == 1 ? "1 mm" : step == 2 ? "5 mm" : "10 mm";
-                    fill: Dash.motion-step == step ? Palette.accent : Palette.surface;
-                    ink: Dash.motion-step == step ? #ffffff : Palette.ink;
-                    clicked => { Dash.motion-step = step; }
-                }
-            }
-            if Dash.motion-enabled && (!Dash.x-homed || !Dash.y-homed || !Dash.z-homed): Label {
-                text: I18n.text("motion_home_first");
-                height: 22px;
-                color: Palette.muted;
-                font-size: 13px;
-            }
-            AxisJogRow {
-                axis: "X";
-                homed: Dash.x-homed;
-                jog(direction) => { Dash.motion-jog("X", direction, Dash.motion-step); }
-            }
-            AxisJogRow {
-                axis: "Y";
-                homed: Dash.y-homed;
-                jog(direction) => { Dash.motion-jog("Y", direction, Dash.motion-step); }
-            }
-            AxisJogRow {
-                axis: "Z";
-                homed: Dash.z-homed;
-                jog(direction) => { Dash.motion-jog("Z", direction, Dash.motion-step); }
-            }
-            Label { text: I18n.text("motion_leveling"); height: 22px; color: Palette.muted; font-weight: 600; }
-            if Dash.levelings.length == 0: Label {
-                text: I18n.text("motion_no_leveling");
-                height: 40px;
-                color: Palette.muted;
-                horizontal-alignment: center;
-            }
-            for leveling in Dash.levelings: Tile {
-                height: 44px;
-                label: leveling.label;
-                enabled: Dash.motion-enabled;
-                clicked => { Dash.motion-level(leveling.command); }
-            }
+            StepChooser { columns: 4; }
+            HomeFirst {}
+            JogPad { cell: min(76px, (root.width - 16px - 8px - 18px) / 4); }
+            LevelingList { columns: 4; padding-top: 6px; }
         }
     }
 }

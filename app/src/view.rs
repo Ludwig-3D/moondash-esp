@@ -1417,7 +1417,7 @@ fn show(window: &MainWindow, state: &State) {
         _ => SharedString::default(),
     });
     show_lanes(&dash, state);
-    show_motion(&dash, &printer.levelings, online);
+    show_motion(window, &printer.levelings, online);
     show_tune(
         window,
         if online {
@@ -1590,12 +1590,24 @@ fn show_tune(window: &MainWindow, values: Vec<Tune>) {
     }
 }
 
-fn show_motion(dash: &Dash, levelings: &[Leveling], online: bool) {
+fn show_motion(window: &MainWindow, levelings: &[Leveling], online: bool) {
+    let dash = window.global::<Dash>();
+    let icons = window.global::<Icons>();
     let rows: Vec<MotionRow> = if online {
         levelings
             .iter()
             .map(|leveling| MotionRow {
                 label: tr(leveling.text()).into(),
+                short: tr(leveling.short_text()).into(),
+                icon: match leveling {
+                    Leveling::QuadGantry => icons.get_quad_gantry(),
+                    Leveling::ZTilt => icons.get_z_tilt(),
+                    Leveling::BedMesh => icons.get_bed_mesh(),
+                    Leveling::BedTilt => icons.get_bed_tilt(),
+                    Leveling::ScrewsTilt => icons.get_screws_tilt(),
+                    Leveling::BedScrews => icons.get_bed_screws(),
+                    Leveling::Delta => icons.get_delta(),
+                },
                 command: leveling.command().into(),
             })
             .collect()
@@ -1607,7 +1619,7 @@ fn show_motion(dash: &Dash, levelings: &[Leveling], online: bool) {
         && shown
             .iter()
             .zip(&rows)
-            .all(|(shown, row)| shown.label == row.label && shown.command == row.command)
+            .all(|(shown, row)| shown == *row)
     {
         return;
     }

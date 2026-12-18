@@ -2,7 +2,7 @@
 //! Usage: cargo run -p moondash-esp-app --example screenshots -- <folder> [printer-with-camera [print-file]]
 
 use moondash_esp_app::{
-    Dash, MainWindow,
+    Dash, DeviceInfo, MainWindow,
     discover::Found,
     locale::{self, LANGUAGES, tr},
     printer::Printer,
@@ -99,11 +99,10 @@ fn main() {
             "gcode_macro LOAD_FILAMENT",
             "output_pin light",
             "toolhead",
+            // Z tilt and quad gantry leveling exclude each other.
             "quad_gantry_level",
-            "z_tilt",
             "bed_mesh",
             "screws_tilt_adjust",
-            "bed_screws",
         ]
         .map(String::from),
     );
@@ -293,6 +292,23 @@ fn main() {
             window.set_editing(detail.into());
         }
         let dash = window.global::<Dash>();
+        if page == "dev" {
+            dash.set_device(DeviceInfo {
+                shown: true,
+                ram_used: 214,
+                ram_total: 349,
+                ram_lowest: 118,
+                ram_largest: 88,
+                psram_used: 188,
+                psram_total: 2048,
+                stack_free: 12,
+                cpu: slint::ModelRc::new(slint::VecModel::from(vec![34, 8])),
+                uptime: "1 h 07 min".into(),
+                board: "WT32-SC01 Plus".into(),
+                started: "PowerOn".into(),
+                crash: "abort() was called at PC 0x4037ca6f on core 0 in wifi".into(),
+            });
+        }
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             std::thread::sleep(Duration::from_millis(60));

@@ -69,6 +69,19 @@ impl Leveling {
         }
     }
 
+    /// Its name, short enough to go under its icon.
+    pub fn short_text(self) -> &'static str {
+        match self {
+            Self::QuadGantry => "motion_qgl_short",
+            Self::ZTilt => "motion_z_tilt_short",
+            Self::BedMesh => "motion_bed_mesh_short",
+            Self::BedTilt => "motion_bed_tilt_short",
+            Self::ScrewsTilt => "motion_screws_tilt_short",
+            Self::BedScrews => "motion_bed_screws_short",
+            Self::Delta => "motion_delta_short",
+        }
+    }
+
     pub fn text(self) -> &'static str {
         match self {
             Self::QuadGantry => "motion_qgl",

@@ -13,9 +13,9 @@ use esp_idf_svc::{
     nvs::EspDefaultNvsPartition,
     sys,
 };
-use moondash_esp_app::{Dash, MainWindow, controller, settings::Rotation, state::Shared, view};
+use moondash_esp_app::{Dash, DeviceInfo, MainWindow, controller, settings::Rotation, state::Shared, view};
 use slint::{
-    ComponentHandle, PhysicalSize, PlatformError,
+    ComponentHandle, ModelRc, PhysicalSize, PlatformError, VecModel,
     platform::{
         Platform, WindowAdapter, WindowEvent,
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -121,7 +121,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut touch_failed = false;
     let mut last_report = Instant::now();
     let mut last_info: Option<Instant> = None;
+    let mut info_load = CpuLoad::default();
+    let mut report_load = CpuLoad::default();
     let started = Instant::now();
+    // These don't change until the next start.
+    let reason = crash::reason();
+    let crash = crash::last().unwrap_or_default();
     loop {
         // SAFETY: this task was added to the watchdog above.
         sys::esp!(unsafe { sys::esp_task_wdt_reset() })?;
@@ -189,23 +194,23 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         if window.get_page() != "dev" {
             last_info = None;
+            info_load = CpuLoad::default();
         } else if last_info.is_none_or(|at| at.elapsed() >= INFO_INTERVAL) {
             last_info = Some(Instant::now());
             let minutes = started.elapsed().as_secs() / 60;
-            dash.set_device_info(
-                format!(
-                    "{}\n{}, up {} h {:02} min\n{start}",
-                    memory(),
-                    board::NAME,
-                    minutes / 60,
-                    minutes % 60,
-                )
-                .into(),
-            );
+            dash.set_device(DeviceInfo {
+                uptime: slint::format!("{} h {:02} min", minutes / 60, minutes % 60),
+                board: board::NAME.into(),
+                started: reason.as_str().into(),
+                crash: crash.as_str().into(),
+                cpu: ModelRc::new(VecModel::from(info_load.sample().to_vec())),
+                ..device_info()
+            });
         }
         if last_report.elapsed() >= REPORT_INTERVAL {
             last_report = Instant::now();
-            log::info!("free: {}", memory());
+            let [first, second] = report_load.sample();
+            log::info!("{}; CPU {first} % / {second} %", memory());
             log::info!("{start}");
             log::info!(
                 "showing {}, setup step {}, printer online: {}",
@@ -232,24 +237,82 @@ fn ui_error(error: PlatformError) -> String {
     error.to_string()
 }
 
-/// Free memory, in kilobytes.
-fn memory() -> String {
+/// How busy each core was since the last sample, from the time its idle task ran.
+#[derive(Default)]
+struct CpuLoad {
+    last: Option<(i64, [u32; 2])>,
+}
+
+impl CpuLoad {
+    /// Percent for each core; negative the first time, as there is nothing to compare.
+    fn sample(&mut self) -> [i32; 2] {
+        // SAFETY: these only read the clock and FreeRTOS's run time counters, which
+        // count microseconds of the esp_timer.
+        let (now, idle) = unsafe {
+            (
+                sys::esp_timer_get_time(),
+                [0, 1].map(|core| sys::ulTaskGetIdleRunTimeCounterForCore(core) as u32),
+            )
+        };
+        let load = match self.last {
+            Some((then, before)) if now > then => {
+                let elapsed = (now - then) as f64;
+                [0, 1].map(|core| {
+                    let idle = f64::from(idle[core].wrapping_sub(before[core]));
+                    ((1.0 - idle / elapsed) * 100.0).round().clamp(0.0, 100.0) as i32
+                })
+            }
+            _ => [-1, -1],
+        };
+        self.last = Some((now, idle));
+        load
+    }
+}
+
+/// Memory in kilobytes, for the developer page.
+fn device_info() -> DeviceInfo {
+    let (ram_free, ram_total, ram_lowest, ram_largest, psram_free, psram_total, stack) = read_memory();
+    DeviceInfo {
+        shown: true,
+        ram_used: kb(ram_total - ram_free),
+        ram_total: kb(ram_total),
+        ram_lowest: kb(ram_lowest),
+        ram_largest: kb(ram_largest),
+        psram_used: kb(psram_total - psram_free),
+        psram_total: kb(psram_total),
+        stack_free: kb(stack as usize),
+        ..Default::default()
+    }
+}
+
+fn kb(bytes: usize) -> i32 {
+    (bytes / 1024) as i32
+}
+
+fn read_memory() -> (usize, usize, usize, usize, usize, usize, u32) {
     // SAFETY: these only read counters of the allocator and the current task.
-    let (internal, lowest, largest, psram, stack) = unsafe {
+    unsafe {
         (
             sys::heap_caps_get_free_size(sys::MALLOC_CAP_INTERNAL),
+            sys::heap_caps_get_total_size(sys::MALLOC_CAP_INTERNAL),
             sys::heap_caps_get_minimum_free_size(sys::MALLOC_CAP_INTERNAL),
             sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_INTERNAL),
             sys::heap_caps_get_free_size(sys::MALLOC_CAP_SPIRAM),
+            sys::heap_caps_get_total_size(sys::MALLOC_CAP_SPIRAM),
             sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()),
         )
-    };
+    }
+}
+
+/// Free memory, in kilobytes, for the log.
+fn memory() -> String {
+    let (internal, _, lowest, largest, psram, _, stack) = read_memory();
     format!(
-        "RAM {} KB (lowest {} KB, largest block {} KB), PSRAM {} KB, UI stack {} KB",
-        internal / 1024,
-        lowest / 1024,
-        largest / 1024,
-        psram / 1024,
+        "Free: RAM {} KB (lowest {} KB, largest block {} KB), PSRAM {} KB, UI stack {} KB",
+        kb(internal),
+        kb(lowest),
+        kb(largest),
+        kb(psram),
         stack / 1024
     )
 }

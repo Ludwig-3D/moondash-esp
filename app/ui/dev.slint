@@ -9,6 +9,103 @@ component SimulationRow inherits ListRow {
     trailing-color: root.on ? Palette.error : Palette.accent;
 }
 
+// How much of something is used, as a bar.
+component UsageBar inherits VerticalLayout {
+    in property <string> name;
+    // From 0 to 1, or negative while unknown.
+    in property <float> share;
+    in property <string> amount;
+    in property <string> detail;
+    private property <color> level: root.share > 0.9 ? Palette.error : root.share > 0.75 ? #ffb74d : Palette.accent;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 8px;
+        Label { text: root.name; font-weight: 600; horizontal-stretch: 1; }
+        if root.amount != "": Label { text: root.amount; color: Palette.muted; font-size: 13px; }
+        Label {
+            text: root.share < 0 ? "–" : Math.round(root.share * 100) + " %";
+            color: root.share < 0 ? Palette.muted : root.level;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+    Rectangle {
+        height: 8px;
+        border-radius: 4px;
+        background: Palette.raised;
+        Rectangle {
+            x: 0px;
+            width: parent.width * max(0, root.share);
+            border-radius: 4px;
+            background: root.level;
+        }
+    }
+    if root.detail != "": Label { text: root.detail; color: Palette.muted; font-size: 12px; }
+}
+
+// A small value with its name above it.
+component Stat inherits VerticalLayout {
+    in property <string> name;
+    in property <string> value;
+    horizontal-stretch: 1;
+    Label { text: root.name; color: Palette.muted; font-size: 12px; }
+    Label { text: root.value; font-size: 14px; }
+}
+
+// Memory, uptime and the last start of the device.
+component DeviceCard inherits Rectangle {
+    height: card.preferred-height;
+    border-radius: 6px;
+    background: Palette.surface;
+    card := VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Mdi { text: Icons.chip; width: 24px; }
+            Label { text: I18n.text("dev_device"); font-size: 16px; horizontal-stretch: 1; }
+            Label { text: Dash.device.board; color: Palette.muted; font-size: 13px; }
+        }
+        for load[core] in Dash.device.cpu: UsageBar {
+            name: I18n.text("dev_core") + " " + core;
+            share: load < 0 ? -1 : load / 100;
+        }
+        UsageBar {
+            name: "RAM";
+            share: Dash.device.ram-total > 0 ? Dash.device.ram-used / Dash.device.ram-total : 0;
+            amount: Dash.device.ram-used + " / " + Dash.device.ram-total + " KB";
+            detail: I18n.text("dev_ram_lowest") + " " + Dash.device.ram-lowest + " KB · "
+                + I18n.text("dev_ram_largest") + " " + Dash.device.ram-largest + " KB";
+        }
+        UsageBar {
+            name: "PSRAM";
+            share: Dash.device.psram-total > 0 ? Dash.device.psram-used / Dash.device.psram-total : 0;
+            amount: Dash.device.psram-used + " / " + Dash.device.psram-total + " KB";
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Stat { name: I18n.text("dev_uptime"); value: Dash.device.uptime; }
+            Stat { name: I18n.text("dev_stack"); value: Dash.device.stack-free + " KB"; }
+            Stat { name: I18n.text("dev_started"); value: Dash.device.started; }
+        }
+        if Dash.device.crash != "": Rectangle {
+            height: crash.preferred-height;
+            border-radius: 6px;
+            background: Palette.raised;
+            crash := VerticalLayout {
+                padding: 8px;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Mdi { text: Icons.alert; width: 18px; font-size: 18px; color: Palette.error; }
+                    Label { text: I18n.text("dev_last_crash"); color: Palette.error; font-weight: 600; }
+                }
+                Text { text: Dash.device.crash; color: Palette.muted; font-size: 12px; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
 // Tries the interface with pretend printer states, as on Moondash's developer page.
 export component DevPage inherits Rectangle {
     callback close;
@@ -29,6 +126,7 @@ export component DevPage inherits Rectangle {
                     Label { text: I18n.text("developer"); font-size: 18px; horizontal-stretch: 1; }
                 }
             }
+            if Dash.device.shown: DeviceCard {}
             Text { text: I18n.text("dev_hint"); color: Palette.muted; font-size: 13px; wrap: word-wrap; }
             SimulationRow {
                 icon: Icons.printer; title: I18n.text("dev_print"); on: Dash.simulated[0];
@@ -49,21 +147,6 @@ export component DevPage inherits Rectangle {
             SimulationRow {
                 icon: Icons.wifi-off; title: I18n.text("dev_offline"); on: Dash.simulated[3];
                 clicked => { Dash.simulate("offline"); }
-            }
-            if Dash.device-info != "": Rectangle {
-                height: info.preferred-height;
-                border-radius: 6px;
-                background: Palette.surface;
-                info := VerticalLayout {
-                    padding: 12px;
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Mdi { text: Icons.chip; width: 24px; }
-                        Label { text: I18n.text("dev_device"); font-size: 16px; }
-                    }
-                    Text { text: Dash.device-info; color: Palette.muted; font-size: 13px; wrap: word-wrap; }
-                }
             }
         }
     }

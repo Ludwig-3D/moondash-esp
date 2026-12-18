@@ -6,14 +6,20 @@ use std::{ffi::CStr, mem::MaybeUninit};
 
 /// Why the board started, and what is known about the last crash.
 pub fn report() -> String {
-    let mut text = format!("started after: {:?}", ResetReason::get());
+    let mut text = format!("started after: {}", reason());
     if let Some(crash) = last() {
         text += &format!("; last crash: {crash}");
     }
     text
 }
 
-fn last() -> Option<String> {
+/// Why the board started, such as PowerOn or Panic.
+pub fn reason() -> String {
+    format!("{:?}", ResetReason::get())
+}
+
+/// What is known about the last crash, if one is stored.
+pub fn last() -> Option<String> {
     // SAFETY: the functions fill in the buffers they are given, whose sizes are passed
     // or fixed; the summary is only read after it was written.
     unsafe {

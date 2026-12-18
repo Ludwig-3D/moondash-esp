@@ -23,6 +23,8 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
 
+# The developer page shows how busy each core is, from the time its idle task ran.
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 # Crashes are kept in flash and reported at the next start.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_STACK_SIZE=1792
