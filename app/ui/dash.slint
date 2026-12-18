@@ -136,6 +136,9 @@ export global Dash {
     in property <string> bed: "-";
     in property <string> bed-target;
     in property <int> bed-set;
+    // 1 while heating up, -1 while cooling down, otherwise 0.
+    in property <int> nozzle-trend;
+    in property <int> bed-trend;
     in property <string> speed;
     in property <int> speed-set: 100;
     // Klipper accepts commands.

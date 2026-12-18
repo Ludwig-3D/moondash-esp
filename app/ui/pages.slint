@@ -476,7 +476,9 @@ component ActionBar inherits Rectangle {
             height: root.across ? parent.height : block.cell;
             icon: what == "nozzle" ? Icons.nozzle : what == "bed" ? Icons.bed : Icons.speed;
             text: what == "nozzle" ? Dash.nozzle : what == "bed" ? Dash.bed : Dash.speed;
-            tone: (what == "nozzle" && Dash.nozzle-set > 0) || (what == "bed" && Dash.bed-set > 0) ? Palette.accent : Palette.ink;
+            private property <int> trend: what == "nozzle" ? Dash.nozzle-trend : what == "bed" ? Dash.bed-trend : 0;
+            // Only a heater on its way somewhere is colored.
+            tone: self.trend > 0 ? Palette.heating : self.trend < 0 ? Palette.cooling : Palette.ink;
             enabled: Dash.ready;
             clicked => { root.ask(what); }
         }

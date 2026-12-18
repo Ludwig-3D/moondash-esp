@@ -5,7 +5,7 @@ use crate::{
     controller::Command,
     files::{Browser, Listing, Tool},
     locale::{self, LANGUAGES, tr, tr_with},
-    printer::{Afc, Axis, Heater, JogDirection, JogStep, Lane, Leveling, Printer},
+    printer::{Afc, Axis, Heater, JogDirection, JogStep, Lane, Leveling, Printer, Trend},
     settings::{
         ACCENTS, CameraRates, MAX_SHORTCUTS, MIN_BRIGHTNESS, Rotation, SHORTCUT_ICONS, Settings,
         Shortcut,
@@ -1420,12 +1420,14 @@ fn show(window: &MainWindow, state: &State) {
         |value| dash.set_nozzle_target(value),
     );
     dash.set_nozzle_set(printer.nozzle.target as i32);
+    dash.set_nozzle_trend(trend(printer.nozzle.trend()));
     set_heater(
         &printer.bed,
         |value| dash.set_bed(value),
         |value| dash.set_bed_target(value),
     );
     dash.set_bed_set(printer.bed.target as i32);
+    dash.set_bed_trend(trend(printer.bed.trend()));
     dash.set_speed(slint::format!("{:.0}%", printer.speed * 100.0));
     dash.set_speed_set((printer.speed * 100.0).round() as i32);
     dash.set_ready(online && printer.klippy == "ready");
@@ -1691,6 +1693,15 @@ fn show_lanes(dash: &Dash, state: &State) {
 }
 
 /// Text that is readable on a color, and a tint to set buttons apart from it.
+/// 1 while heating up, -1 while cooling down, otherwise 0.
+fn trend(trend: Trend) -> i32 {
+    match trend {
+        Trend::Heating => 1,
+        Trend::Cooling => -1,
+        Trend::Steady => 0,
+    }
+}
+
 /// Sets the colors of the whole interface.
 fn apply_theme(window: &MainWindow, light: bool, accent: u32) {
     let accent = if ACCENTS.contains(&accent) {
@@ -1724,6 +1735,8 @@ fn apply_theme(window: &MainWindow, light: bool, accent: u32) {
     palette.set_muted(colors[5]);
     palette.set_error(colors[6]);
     palette.set_success(colors[7]);
+    palette.set_heating(rgb(if light { 0xd32f2f } else { 0xef5350 }));
+    palette.set_cooling(rgb(if light { 0x0277bd } else { 0x4fc3f7 }));
 }
 
 fn contrast(color: u32) -> (Color, Color) {

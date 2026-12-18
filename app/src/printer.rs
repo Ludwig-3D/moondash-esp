@@ -14,6 +14,36 @@ pub struct Heater {
     pub target: f32,
 }
 
+/// How far from the target a heater counts as heating or cooling, in °C.
+const TREND_MARGIN: f32 = 3.0;
+/// A heater that is off only counts as cooling while it's warmer than this, in °C.
+const WARM: f32 = 40.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trend {
+    Heating,
+    Cooling,
+    /// At its target, or off and cold.
+    Steady,
+}
+
+impl Heater {
+    pub fn trend(&self) -> Trend {
+        let Some(temperature) = self.temperature else {
+            return Trend::Steady;
+        };
+        if self.target > 0.0 && temperature < self.target - TREND_MARGIN {
+            Trend::Heating
+        } else if temperature > self.target + TREND_MARGIN
+            && (self.target > 0.0 || temperature > WARM)
+        {
+            Trend::Cooling
+        } else {
+            Trend::Steady
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
     X,
@@ -815,5 +845,16 @@ mod tests {
         assert!(lane.maps("t0") && !lane.maps("T1"));
         let both = afc.lane("lane2").unwrap();
         assert!(both.maps("T1") && both.maps("T3") && both.map == "T1,T3");
+    }
+
+    #[test]
+    fn heaters_heat_and_cool_outside_three_degrees() {
+        let heater = |temperature, target| Heater { temperature: Some(temperature), target };
+        assert_eq!(heater(150.0, 240.0).trend(), Trend::Heating);
+        assert_eq!(heater(237.5, 240.0).trend(), Trend::Steady);
+        assert_eq!(heater(243.5, 240.0).trend(), Trend::Cooling);
+        assert_eq!(heater(180.0, 0.0).trend(), Trend::Cooling);
+        assert_eq!(heater(25.0, 0.0).trend(), Trend::Steady);
+        assert_eq!(Heater::default().trend(), Trend::Steady);
     }
 }
