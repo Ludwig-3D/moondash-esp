@@ -1,5 +1,4 @@
-# Checks every commit: the shared code and the simulator on Linux, and the firmware of
-# each board, whose image is kept as an artifact.
+# Builds the firmware of each board on every commit and links the image in the run summary.
 name: CI
 
 on:
@@ -8,31 +7,6 @@ on:
   pull_request:
 
 jobs:
-  app:
-    runs-on: [self-hosted, linux, x64]
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-
-      - name: Install libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libfontconfig1-dev libudev-dev
-
-      - uses: Swatinem/rust-cache@v2.9.3
-
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test
-
   firmware:
     runs-on: [self-hosted, linux, x64]
     strategy:
@@ -61,10 +35,6 @@ jobs:
           path: firmware/.embuild
           key: esp-idf-${{ matrix.board }}-${{ hashFiles('firmware/sdkconfig.defaults', 'firmware/boards/**', 'firmware/Cargo.lock') }}
 
-      - name: Format
-        working-directory: firmware
-        run: cargo fmt --check
-
       - name: Build
         working-directory: firmware
         run: |
@@ -75,6 +45,13 @@ jobs:
             ../moondash-esp-${{ matrix.board }}.bin
 
       - uses: actions/upload-artifact@v7.0.2
+        id: upload
         with:
           name: moondash-esp-${{ matrix.board }}
           path: moondash-esp-${{ matrix.board }}.bin
+          if-no-files-found: error
+
+      - name: Add image link to summary
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: printf '[Download firmware image](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

@@ -88,7 +88,8 @@ other app slot and restarts. Nothing is installed during a print.
 To release, set `version` in the three `Cargo.toml` files and publish a GitHub release
 with a matching tag, such as `v0.0.2`: the release workflow builds each board's image
 and attaches it. The board can only see releases of a public repository. Every commit
-is checked by the CI workflow, which also keeps each board's image as an artifact.
+is checked by the CI workflow, which builds each board's firmware image. Download the
+image from the workflow run's summary.
 The self-hosted Actions runner must be version 2.327.1 or newer for the Node 24 actions.
 
 USB flashing clears the choice of app slot (`--erase-parts otadata`), so the flashed
