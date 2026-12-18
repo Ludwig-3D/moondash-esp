@@ -5,7 +5,6 @@ pub mod camera;
 pub mod controller;
 pub mod discover;
 pub mod files;
-pub mod jpeg;
 pub mod locale;
 pub mod moonraker;
 pub mod printer;

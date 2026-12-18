@@ -2,8 +2,10 @@ use crate::{
     discover::Found,
     locale::tr,
     printer::{Axis, JogDirection, JogStep, Leveling, Printer},
+    settings::Shortcut,
     simulation::Simulation,
 };
+use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -28,6 +30,20 @@ pub enum Link {
     Failed(String),
 }
 
+/// A printer's names as Moonraker tells them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Names {
+    /// The one set in Mainsail, shown at its top left.
+    pub mainsail: Option<String>,
+    pub hostname: Option<String>,
+}
+
+impl Names {
+    pub fn best(&self) -> Option<&str> {
+        self.mainsail.as_deref().or(self.hostname.as_deref())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     pub wifi: Wifi,
@@ -36,6 +52,14 @@ pub struct State {
     pub setup: Setup,
     /// The printer in use.
     pub host: String,
+    /// All saved printers, the one in use included.
+    pub printers: Vec<String>,
+    /// The action bar's macros for the printer in use.
+    pub shortcuts: Vec<Shortcut>,
+    /// What the printer in use calls itself.
+    pub names: Names,
+    /// The names of the saved printers, by address, as far as known.
+    pub printer_names: BTreeMap<String, String>,
     /// What the printer said about a failed request.
     pub notice: Option<String>,
     /// The filament lanes being moved, with "load", "unload" or "eject".

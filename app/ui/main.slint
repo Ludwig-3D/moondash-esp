@@ -1,15 +1,15 @@
 import { Glyphs, Icons, Label, Mdi, Palette } from "widgets.slint";
 import { I18n } from "i18n.slint";
 import { LanguageRow, NetworkRow, PrinterRow, SetupPage } from "setup.slint";
-import { Dash, FileRow, LaneRow, MotionRow, OptionRow, PrintTool, ShortcutRow, Swatch, TuneRow, UnitRow } from "dash.slint";
-import { AppearanceDialog, ConfirmDialog, HomePage, MotionPage, OrientationDialog, SettingsPage, TunePage, ValueDialog } from "pages.slint";
+import { Dash, FileRow, LaneRow, SavedPrinter, MotionRow, OptionRow, PrintTool, ShortcutRow, Swatch, TuneRow, UnitRow } from "dash.slint";
+import { AppearanceDialog, ConfirmDialog, PrintersDialog, HomePage, MotionPage, OrientationDialog, SettingsPage, TunePage, ValueDialog } from "pages.slint";
 import { FilamentPage, LaneEditor, SpoolDialog, ToolLaneDialog } from "afc.slint";
 import { ShortcutEditor, ShortcutsPage } from "shortcuts.slint";
 import { DevPage } from "dev.slint";
 import { FileDialog, FilesPage } from "files.slint";
 export {
     Dash, Glyphs, I18n, Icons, Palette, LaneRow, LanguageRow, NetworkRow, OptionRow, PrinterRow,
-    ShortcutRow, Swatch, TuneRow, UnitRow, FileRow, PrintTool, MotionRow
+    SavedPrinter, ShortcutRow, Swatch, TuneRow, UnitRow, FileRow, PrintTool, MotionRow
 }
 
 component RailItem inherits Rectangle {
@@ -142,6 +142,7 @@ export component MainWindow inherits Window {
             height: root.portrait ? parent.height - root.rail-size : parent.height;
             clip: true;
             if root.page == "home": HomePage {
+                host: root.printer-host;
                 ask(what) => { root.dialog = what; }
                 open-filament => { root.page = "filament"; }
             }
@@ -204,6 +205,11 @@ export component MainWindow inherits Window {
     if root.dialog == "tool-lane": ToolLaneDialog { closed => { root.dialog = "file"; } }
     if root.dialog == "orientation": OrientationDialog { closed => { root.dialog = ""; } }
     if root.dialog == "appearance": AppearanceDialog { closed => { root.dialog = ""; } }
+    if root.dialog == "printers": PrintersDialog {
+        host: root.printer-host;
+        closed => { root.dialog = ""; }
+        add => { root.dialog = ""; root.open-setup(3); }
+    }
     if root.dialog == "cancel": ConfirmDialog {
         title: I18n.text("cancel_question");
         detail: I18n.text("cancel_detail");

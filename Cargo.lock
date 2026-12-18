@@ -2433,13 +2433,13 @@ version = "0.0.1"
 dependencies = [
  "log",
  "miniz_oxide 0.9.1",
+ "moondash-picture",
  "png",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
  "tungstenite",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -2450,6 +2450,14 @@ dependencies = [
  "moondash-esp-app",
  "serde_json",
  "slint",
+]
+
+[[package]]
+name = "moondash-picture"
+version = "0.0.1"
+dependencies = [
+ "slint",
+ "zune-jpeg",
 ]
 
 [[package]]

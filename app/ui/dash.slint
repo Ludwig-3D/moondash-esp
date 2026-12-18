@@ -88,6 +88,12 @@ export struct DeviceInfo {
     crash: string,
 }
 
+// A saved printer: its address, and its name once it told.
+export struct SavedPrinter {
+    host: string,
+    name: string,
+}
+
 export struct Swatch {
     fill: color,
 }
@@ -197,6 +203,12 @@ export global Dash {
     in property <int> sleep-minutes;
     // Camera pictures per second.
     in property <int> camera-fps: 1;
+    // The saved printers, switching between them, and the name of the one in use, or
+    // its address while that's unknown.
+    in property <[SavedPrinter]> printers;
+    in property <string> printer-name;
+    callback switch-printer(string);
+    callback forget-printer(string);
     // Light or dark colors, and which of the accents.
     in property <bool> light;
     in property <int> accent-index;

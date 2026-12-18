@@ -1,5 +1,6 @@
 use crate::locale::tr;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 // Wi-Fi limits: 32 bytes for a network name, 64 for a WPA2 password.
 pub const MAX_SSID: usize = 32;
@@ -123,6 +124,8 @@ impl Rotation {
     }
 }
 
+pub const MAX_PRINTERS: usize = 6;
+
 /// The accent colors to choose from; the first is Moondash's blue.
 pub const ACCENTS: [u32; 8] = [
     0x2196f3, 0x009688, 0x4caf50, 0xffc107, 0xff9800, 0xf44336, 0xe91e63, 0x9c27b0,
@@ -151,7 +154,12 @@ pub struct Settings {
     pub language: String,
     pub ssid: String,
     pub password: String,
+    /// The printer in use.
     pub host: String,
+    /// All saved printers, the one in use included; at most `MAX_PRINTERS`.
+    pub printers: Vec<String>,
+    /// What the saved printers call themselves, by address, once they told.
+    pub printer_names: BTreeMap<String, String>,
     /// In percent.
     pub brightness: u8,
     /// Minutes without a touch until the screen turns off; 0 keeps it on.
@@ -163,7 +171,11 @@ pub struct Settings {
     pub light: bool,
     /// One of `ACCENTS`, as 0xRRGGBB.
     pub accent: u32,
-    /// Macros on the dashboard's action bar.
+    /// Macros on the dashboard's action bar, by printer address.
+    pub printer_shortcuts: BTreeMap<String, Vec<Shortcut>>,
+    /// The macros from before they were kept per printer; `migrate` gives them to the
+    /// printer in use.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shortcuts: Vec<Shortcut>,
 }
 
@@ -174,18 +186,49 @@ impl Default for Settings {
             ssid: String::new(),
             password: String::new(),
             host: String::new(),
+            printers: Vec::new(),
+            printer_names: BTreeMap::new(),
             brightness: 80,
             sleep_minutes: 0,
             camera_fps: 0,
             rotation: Rotation::default(),
             light: false,
             accent: ACCENTS[0],
+            printer_shortcuts: BTreeMap::new(),
             shortcuts: Vec::new(),
         }
     }
 }
 
 impl Settings {
+    /// Gives the shortcuts from before there were several printers to the one in use.
+    pub fn migrate(&mut self) {
+        if !self.shortcuts.is_empty() && !self.host.is_empty() {
+            let shortcuts = std::mem::take(&mut self.shortcuts);
+            self.printer_shortcuts
+                .entry(self.host.clone())
+                .or_insert(shortcuts);
+        }
+    }
+
+    /// The shortcuts of the printer in use.
+    pub fn active_shortcuts(&self) -> Vec<Shortcut> {
+        self.printer_shortcuts
+            .get(&self.host)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The saved printers; settings from before there were several only have `host`.
+    pub fn saved_printers(&self) -> Vec<String> {
+        let mut printers = self.printers.clone();
+        if !self.host.is_empty() && !printers.contains(&self.host) {
+            printers.insert(0, self.host.clone());
+        }
+        printers.truncate(MAX_PRINTERS);
+        printers
+    }
+
     pub fn is_complete(&self) -> bool {
         self.validate_wifi().is_ok() && Endpoint::parse(&self.host).is_ok()
     }
@@ -368,5 +411,38 @@ mod tests {
         assert!(settings.is_complete());
         settings.ssid.clear();
         assert!(!settings.is_complete());
+    }
+
+    #[test]
+    fn old_shortcuts_go_to_the_printer_in_use() {
+        let light = Shortcut {
+            name: "Light".into(),
+            ..Default::default()
+        };
+        let mut settings = Settings {
+            host: "voron.local".into(),
+            shortcuts: vec![light.clone()],
+            ..Default::default()
+        };
+        settings.migrate();
+        assert!(settings.shortcuts.is_empty());
+        assert_eq!(settings.active_shortcuts(), std::slice::from_ref(&light));
+        settings.host = "ender.lan".into();
+        assert!(settings.active_shortcuts().is_empty());
+        settings.migrate();
+        assert_eq!(settings.printer_shortcuts.len(), 1);
+    }
+
+    #[test]
+    fn saved_printers_include_the_one_in_use() {
+        let mut settings = Settings {
+            host: "voron.local".into(),
+            ..Default::default()
+        };
+        assert_eq!(settings.saved_printers(), ["voron.local"]);
+        settings.printers = vec!["ender.lan".into(), "voron.local".into()];
+        assert_eq!(settings.saved_printers(), ["ender.lan", "voron.local"]);
+        settings.host.clear();
+        assert_eq!(settings.saved_printers(), ["ender.lan", "voron.local"]);
     }
 }

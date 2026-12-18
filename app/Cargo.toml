@@ -15,6 +15,7 @@ embedded = ["slint/libm", "slint/unsafe-single-threaded"]
 
 [dependencies]
 log = "0.4"
+moondash-picture = { path = "../picture" }
 miniz_oxide = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
@@ -26,4 +27,3 @@ slint-build = "=1.19.1"
 
 [dev-dependencies]
 png = "0.18"
-zune-jpeg = "0.5"

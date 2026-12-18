@@ -20,6 +20,7 @@ wt32-sc01-plus = []
 [dependencies]
 esp-idf-svc = "0.54"
 log = "0.4"
+serde_json = "1"
 moondash-esp-app = { path = "../app", default-features = false, features = ["embedded"] }
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "renderer-software"] }
 
@@ -31,8 +32,11 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 
-# Decoding camera pictures and drawing are worth the larger code.
+# The app, with the generated UI code, is built small. Decoding camera pictures and
+# drawing are worth the larger code: they keep the camera fast and the UI smooth.
 [profile.release.package.moondash-esp-app]
+opt-level = "s"
+[profile.release.package.moondash-picture]
 opt-level = 3
 [profile.release.package.i-slint-renderer-software]
 opt-level = 3

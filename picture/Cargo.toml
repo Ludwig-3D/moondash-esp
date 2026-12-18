@@ -1,0 +1,13 @@
+[package]
+name = "moondash-picture"
+version = "0.0.1"
+description = "JPEG decoding into the size a picture is shown at, for Moondash"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2"] }
+
+[dev-dependencies]
+zune-jpeg = "0.5"

@@ -1,5 +1,5 @@
 [workspace]
 resolver = "3"
-members = ["app", "simulator"]
+members = ["app", "picture", "simulator"]
 # The firmware needs the ESP toolchain and its own target, so it builds on its own.
 exclude = ["firmware"]

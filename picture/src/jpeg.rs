@@ -2,7 +2,7 @@
 //! size directly, which is much faster than decoding everything and scaling it down.
 //! Baseline pictures only, as cameras send them.
 
-use crate::camera::Canvas;
+use crate::Canvas;
 
 /// Order in which a block's 64 values are stored.
 #[rustfmt::skip]
@@ -576,7 +576,7 @@ impl Scan<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::Turn;
+    use crate::Turn;
     use zune_jpeg::{
         JpegDecoder,
         zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},

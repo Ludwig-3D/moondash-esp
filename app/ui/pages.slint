@@ -296,6 +296,9 @@ export component MotionPage inherits Rectangle {
 
 // The camera, with what concerns the printer on top of it.
 component CameraBox inherits Rectangle {
+    in property <string> host;
+    callback pick-printer;
+    private property <bool> several: Dash.printers.length > 1;
     background: #000000;
     clip: true;
     if Dash.camera-picture.width > 0: Image {
@@ -331,7 +334,8 @@ component CameraBox inherits Rectangle {
     // CPU and memory use, for the developer page's option.
     if Dash.usage-on-camera && Dash.device.shown: Rectangle {
         x: 6px;
-        y: Dash.camera-count > 1 ? 36px : 6px;
+        // Below the camera's name, and the printer's when they could overlap.
+        y: (Dash.camera-count > 1 ? 36px : 6px) + (root.several ? 36px : 0px);
         width: usage.preferred-width;
         height: 20px;
         border-radius: 4px;
@@ -349,10 +353,28 @@ component CameraBox inherits Rectangle {
             }
         }
     }
+    // Which printer this is, and switching to another one.
+    if root.several: Rectangle {
+        x: parent.width - self.width - 6px;
+        y: 6px;
+        width: min(parent.width * 0.6, chip.preferred-width);
+        height: 30px;
+        border-radius: 15px;
+        background: chip-touch.pressed ? #000000e0 : #000000a0;
+        accessible-role: button;
+        accessible-label: I18n.text("printers");
+        chip := HorizontalLayout {
+            padding-left: 10px; padding-right: 6px; spacing: 6px;
+            Mdi { text: Icons.printer; font-size: 16px; color: #ffffff; }
+            Label { text: Dash.printer-name; color: #ffffff; font-weight: 600; }
+            Mdi { text: Icons.chevron-down; font-size: 18px; color: #ffffff; }
+        }
+        chip-touch := TouchArea { clicked => { root.pick-printer(); } }
+    }
     // A reminder that what's shown isn't the printer.
     if Dash.simulating: Rectangle {
         x: parent.width - self.width - 6px;
-        y: 6px;
+        y: root.several ? 42px : 6px;
         width: badge.preferred-width;
         height: 26px;
         border-radius: 5px;
@@ -494,6 +516,7 @@ component ActionBar inherits Rectangle {
 }
 
 export component HomePage inherits Rectangle {
+    in property <string> host;
     callback ask(string);
     callback open-filament;
     private property <bool> portrait: root.height > root.width;
@@ -511,7 +534,11 @@ export component HomePage inherits Rectangle {
         Card {
             vertical-stretch: 1;
             clip: true;
-            CameraBox { y: 0px; height: parent.height - Dash.print-height; }
+            CameraBox {
+                y: 0px; height: parent.height - Dash.print-height;
+                host: root.host;
+                pick-printer => { root.ask("printers"); }
+            }
             if Dash.print-active && Dash.ready: PrintPanel {
                 y: parent.height - self.height;
                 height: Dash.print-height;
@@ -526,7 +553,11 @@ export component HomePage inherits Rectangle {
         width: parent.width - 70px;
         height: parent.height - 12px;
         clip: true;
-        CameraBox { y: 0px; height: parent.height - Dash.print-height; }
+        CameraBox {
+                y: 0px; height: parent.height - Dash.print-height;
+                host: root.host;
+                pick-printer => { root.ask("printers"); }
+            }
         if Dash.print-active && Dash.ready: PrintPanel {
             y: parent.height - self.height;
             height: Dash.print-height;
@@ -615,8 +646,9 @@ export component SettingsPage inherits Rectangle {
                 clicked => { root.open-setup(2); }
             }
             ListRow {
-                icon: Icons.printer; title: I18n.text("printer"); detail: root.host; trailing: Icons.chevron-right;
-                clicked => { root.open-setup(3); }
+                icon: Icons.printer; title: I18n.text(Dash.printers.length > 1 ? "printers" : "printer");
+                detail: Dash.printer-name; trailing: Icons.chevron-right;
+                clicked => { root.ask("printers"); }
             }
             ListRow {
                 icon: Icons.macro; title: I18n.text("shortcuts"); detail: Dash.shortcuts.length + "/" + Dash.most-shortcuts; trailing: Icons.chevron-right;
@@ -707,6 +739,65 @@ export component OrientationDialog inherits Dialog {
         spacing: 10px;
         Tile { label: I18n.text("cancel"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.cancelled(); } }
         Tile { label: I18n.text("set"); fill: Palette.accent; horizontal-stretch: 1; preferred-width: 0px; clicked => { root.accepted(); } }
+    }
+}
+
+// The saved printers: tap one to use it, or add another.
+export component PrintersDialog inherits Dialog {
+    in property <string> host;
+    callback closed;
+    callback add;
+    title: I18n.text("printers");
+    fit: true;
+    // Scrolls when there are more printers than fit.
+    Flickable {
+        height: min(list.preferred-height, max(52px, root.height - 200px));
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            spacing: 6px;
+            for printer in Dash.printers: Rectangle {
+                private property <bool> active: printer.host == root.host;
+                private property <color> ink: self.active ? Palette.on-accent : Palette.ink;
+                height: 50px;
+                border-radius: 6px;
+                background: self.active ? Palette.accent : pick.pressed ? Palette.divider : Palette.raised;
+                pick := TouchArea {
+                    clicked => {
+                        if !parent.active { Dash.switch-printer(printer.host); }
+                        root.closed();
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    spacing: 10px;
+                    Mdi { text: Icons.printer; width: 22px; font-size: 20px; color: ink; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Label { text: printer.name != "" ? printer.name : printer.host; font-size: 16px; color: ink; }
+                        if printer.name != "": Label { text: printer.host; font-size: 12px; color: ink; opacity: 0.75; }
+                    }
+                    if parent.active: Mdi { text: Icons.check; width: 44px; color: Palette.on-accent; }
+                    if !parent.active: Tile {
+                        width: 44px;
+                        icon: Icons.trash;
+                        fill: transparent;
+                        clicked => { Dash.forget-printer(printer.host); }
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        height: 46px + self.padding-top;
+        padding-top: 10px;
+        spacing: 10px;
+        Tile { label: I18n.text("close"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.closed(); } }
+        Tile {
+            label: I18n.text("printer_add"); fill: Palette.accent; horizontal-stretch: 1; preferred-width: 0px;
+            enabled: Dash.printers.length < 6;
+            clicked => { root.add(); }
+        }
     }
 }
 

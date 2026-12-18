@@ -849,7 +849,10 @@ mod tests {
 
     #[test]
     fn heaters_heat_and_cool_outside_three_degrees() {
-        let heater = |temperature, target| Heater { temperature: Some(temperature), target };
+        let heater = |temperature, target| Heater {
+            temperature: Some(temperature),
+            target,
+        };
         assert_eq!(heater(150.0, 240.0).trend(), Trend::Heating);
         assert_eq!(heater(237.5, 240.0).trend(), Trend::Steady);
         assert_eq!(heater(243.5, 240.0).trend(), Trend::Cooling);

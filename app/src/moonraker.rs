@@ -36,6 +36,9 @@ const STACK_SIZE: usize = if cfg!(target_os = "espidf") {
 const SERVER_INFO: u64 = 1;
 const SUBSCRIBE: u64 = 2;
 const LIST_OBJECTS: u64 = 3;
+/// The name Mainsail shows at the top left, and the hostname for when there is none.
+const PRINTER_NAME: u64 = 4;
+const PRINTER_INFO: u64 = 5;
 /// Requests from the user count up from here.
 const FIRST_REQUEST: u64 = 100;
 
@@ -151,6 +154,16 @@ struct RpcError {
     code: i64,
     #[serde(default)]
     message: String,
+}
+
+#[derive(Deserialize)]
+struct DatabaseItem {
+    value: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct PrinterInfo {
+    hostname: String,
 }
 
 #[derive(Deserialize)]
@@ -399,6 +412,12 @@ fn session(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     call(&mut socket, SERVER_INFO, "server.info", "{}")?;
+    call(
+        &mut socket,
+        PRINTER_NAME,
+        "server.database.get_item",
+        r#"{"namespace":"mainsail","key":"general.printername"}"#,
+    )?;
     let mut requests = Requests::default();
     shared.take_requests();
     let mut last_received = Instant::now();
@@ -468,6 +487,10 @@ fn handle(
     let Ok(incoming) = serde_json::from_str::<Incoming>(text) else {
         return Ok(());
     };
+    // Without Mainsail, or with Klipper down, there's just no name.
+    if incoming.error.is_some() && matches!(incoming.id, Some(PRINTER_NAME | PRINTER_INFO)) {
+        return Ok(());
+    }
     let request = incoming.id.filter(|id| *id >= FIRST_REQUEST);
     let show_error = request.is_some_and(|id| {
         let error = incoming.error.as_ref();
@@ -500,6 +523,25 @@ fn handle(
             }
             if connected {
                 call(socket, LIST_OBJECTS, "printer.objects.list", "{}")?;
+                call(socket, PRINTER_INFO, "printer.info", "{}")?;
+            }
+        }
+        (Some(PRINTER_NAME), _) => {
+            let item: DatabaseItem = parse(incoming.result)?;
+            let name = item
+                .value
+                .as_ref()
+                .and_then(|value| value.as_str())
+                .unwrap_or_default();
+            let name = name.trim();
+            if !name.is_empty() {
+                shared.lock().names.mainsail = Some(name.into());
+            }
+        }
+        (Some(PRINTER_INFO), _) => {
+            let info: PrinterInfo = parse(incoming.result)?;
+            if !info.hostname.is_empty() {
+                shared.lock().names.hostname = Some(info.hostname);
             }
         }
         (Some(LIST_OBJECTS), _) => {
@@ -582,16 +624,29 @@ mod tests {
             for round in 0..2 {
                 let mut socket = tungstenite::accept(listener.accept().unwrap().0).unwrap();
                 expect(&mut socket, "server.info");
+                let request = expect(&mut socket, "server.database.get_item");
+                assert_eq!(request["params"]["key"], "general.printername");
+                // A name set in Mainsail the first time, none the second.
+                let name = if round == 0 {
+                    r#"{"id":4,"result":{"namespace":"mainsail","key":"general.printername","value":"Voron 2.4"}}"#
+                } else {
+                    r#"{"id":4,"error":{"code":404,"message":"Key not found"}}"#
+                };
                 socket
                     .send(Message::text(
                         r#"{"jsonrpc":"2.0","id":1,"result":{"klippy_state":"ready","x":[1]}}"#,
                     ))
                     .unwrap();
+                socket.send(Message::text(name)).unwrap();
                 expect(&mut socket, "printer.objects.list");
+                expect(&mut socket, "printer.info");
                 socket
                     .send(Message::text(
                         r#"{"id":3,"result":{"objects":["webhooks","extruder","heater_bed","toolhead","quad_gantry_level"]}}"#,
                     ))
+                    .unwrap();
+                socket
+                    .send(Message::text(r#"{"id":5,"result":{"hostname":"voron"}}"#))
                     .unwrap();
                 let request = expect(&mut socket, "printer.objects.subscribe");
                 assert!(request["params"]["objects"]["extruder"].is_array());
@@ -664,6 +719,10 @@ mod tests {
             assert_eq!(state.link, Link::Connected);
             assert_eq!(state.printer.nozzle.target, 210.0);
             assert_eq!(state.printer.bed.temperature, None);
+            assert_eq!(state.names.hostname.as_deref(), Some("voron"));
+            // The name from Mainsail wins, also over the second round without one.
+            assert_eq!(state.names.best(), Some("Voron 2.4"));
+            assert!(state.notice.is_none());
         }
         shared.request(Request::LoadLane("lane1".into()));
         wait(&shared, |state| state.notice.is_some());

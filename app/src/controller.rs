@@ -6,7 +6,7 @@ use crate::{
     locale::{self, tr, tr_with},
     moonraker::{self, Client},
     printer::Printer,
-    settings::{Endpoint, Rotation, Settings, Shortcut},
+    settings::{Endpoint, MAX_PRINTERS, Rotation, Settings, Shortcut},
     state::{Link, Network, Shared, Task, Wifi},
 };
 use std::{
@@ -52,6 +52,14 @@ pub enum Command {
         host: String,
         force: bool,
     },
+    /// Switches to a saved printer.
+    SwitchPrinter(String),
+    ForgetPrinter(String),
+    /// Remembers what a saved printer calls itself.
+    NamePrinter {
+        host: String,
+        name: String,
+    },
     SetupClosed,
     SetLanguage(String),
     SetDisplay {
@@ -71,14 +79,21 @@ pub enum Command {
 }
 
 pub fn start(
-    settings: Settings,
+    mut settings: Settings,
     shared: Shared,
     wifi: Box<dyn WifiDriver>,
     store: Box<dyn Store>,
 ) -> io::Result<Sender<Command>> {
     let (sender, commands) = mpsc::channel();
     locale::select(&settings.language);
-    shared.lock().host = settings.host.clone();
+    settings.migrate();
+    {
+        let mut state = shared.lock();
+        state.host = settings.host.clone();
+        state.printers = settings.saved_printers();
+        state.shortcuts = settings.active_shortcuts();
+        state.printer_names = settings.printer_names.clone();
+    }
     let controller = Controller {
         settings,
         shared,
@@ -126,6 +141,17 @@ impl Controller {
                 Some(Command::Join { ssid, password }) => self.join(ssid, password),
                 Some(Command::FindPrinters) => self.find_printers(),
                 Some(Command::UsePrinter { host, force }) => self.use_printer(host, force),
+                Some(Command::SwitchPrinter(host)) => self.switch_printer(host),
+                Some(Command::ForgetPrinter(host)) => self.forget_printer(&host),
+                Some(Command::NamePrinter { host, name }) => {
+                    if self.settings.saved_printers().contains(&host)
+                        && self.settings.printer_names.get(&host) != Some(&name)
+                    {
+                        self.settings.printer_names.insert(host, name);
+                        self.save();
+                        self.shared.lock().printer_names = self.settings.printer_names.clone();
+                    }
+                }
                 Some(Command::SetupClosed) => self.paused = false,
                 Some(Command::SetLanguage(language)) => {
                     locale::select(&language);
@@ -154,7 +180,9 @@ impl Controller {
                     self.save();
                 }
                 Some(Command::SetShortcuts(shortcuts)) => {
-                    self.settings.shortcuts = shortcuts;
+                    let host = self.settings.host.clone();
+                    self.shared.lock().shortcuts.clone_from(&shortcuts);
+                    self.settings.printer_shortcuts.insert(host, shortcuts);
                     self.save();
                 }
                 Some(Command::Restart) => self.store.restart(),
@@ -326,24 +354,67 @@ impl Controller {
                 allowed.then_some(()).ok_or_else(|| tr("refused").into())
             })
         };
-        let mut settings = self.settings.clone();
-        settings.host = host;
-        let result = result.and_then(|()| self.store.save(&settings));
-        if result.is_ok() {
-            self.settings = settings;
-            self.client = None;
-            let mut state = self.shared.lock();
-            let (link, printer) = state.live();
-            *link = Link::Connecting;
-            *printer = Printer::default();
-            state.host = self.settings.host.clone();
-            drop(state);
-            self.start_client();
-        }
+        let result = result.and_then(|()| self.use_host(host));
         self.shared.lock().setup.task = match result {
             Ok(()) => Task::Finished,
             Err(error) => Task::Failed(error),
         };
+    }
+}
+
+impl Controller {
+    /// Saves `host` as the printer in use and among the saved ones, and connects to it.
+    fn use_host(&mut self, host: String) -> Result<(), String> {
+        let mut settings = self.settings.clone();
+        let mut printers = settings.saved_printers();
+        if !printers.contains(&host) {
+            if printers.len() >= MAX_PRINTERS {
+                return Err(tr("printers_full").into());
+            }
+            printers.push(host.clone());
+        }
+        settings.printers = printers;
+        settings.host = host;
+        self.store.save(&settings)?;
+        self.settings = settings;
+        self.client = None;
+        let mut state = self.shared.lock();
+        let (link, printer) = state.live();
+        *link = Link::Connecting;
+        *printer = Printer::default();
+        state.host = self.settings.host.clone();
+        state.printers = self.settings.saved_printers();
+        state.shortcuts = self.settings.active_shortcuts();
+        state.printer_names = self.settings.printer_names.clone();
+        state.names = Default::default();
+        drop(state);
+        self.start_client();
+        Ok(())
+    }
+
+    fn switch_printer(&mut self, host: String) {
+        if host == self.settings.host || !self.settings.saved_printers().contains(&host) {
+            return;
+        }
+        if let Err(error) = self.use_host(host) {
+            log::error!("{error}");
+            self.shared.lock().notice = Some(error);
+        }
+    }
+
+    /// The printer in use can't be forgotten; switch to another one first.
+    fn forget_printer(&mut self, host: &str) {
+        if host == self.settings.host {
+            return;
+        }
+        self.settings.printers = self.settings.saved_printers();
+        self.settings.printers.retain(|saved| saved != host);
+        self.settings.printer_shortcuts.remove(host);
+        self.settings.printer_names.remove(host);
+        self.save();
+        let mut state = self.shared.lock();
+        state.printers = self.settings.saved_printers();
+        state.printer_names = self.settings.printer_names.clone();
     }
 }
 

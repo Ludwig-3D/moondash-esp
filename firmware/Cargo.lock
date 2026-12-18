@@ -2873,6 +2873,7 @@ dependencies = [
  "esp-idf-svc",
  "log",
  "moondash-esp-app",
+ "serde_json",
  "slint",
 ]
 
@@ -2882,11 +2883,19 @@ version = "0.0.1"
 dependencies = [
  "log",
  "miniz_oxide 0.9.1",
+ "moondash-picture",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
  "tungstenite",
+]
+
+[[package]]
+name = "moondash-picture"
+version = "0.0.1"
+dependencies = [
+ "slint",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 use crate::{
     Dash, FileRow, I18n, Icons, LaneRow, LanguageRow, MainWindow, MotionRow, NetworkRow, OptionRow,
-    Palette, PrintTool, PrinterRow, ShortcutRow, Swatch, TuneRow, UnitRow,
+    Palette, PrintTool, PrinterRow, SavedPrinter, ShortcutRow, Swatch, TuneRow, UnitRow,
     camera::Feed,
     controller::Command,
     files::{Browser, Listing, Tool},
@@ -70,7 +70,10 @@ pub fn attach(
     let language_changed = Rc::new(Cell::new(false));
     attach_setup(window, settings, &shared, send.clone(), &language_changed);
     let camera_index = Rc::new(Cell::new(0));
-    let shortcuts = Rc::new(RefCell::new(settings.shortcuts.clone()));
+    let mut settings = settings.clone();
+    settings.migrate();
+    let settings = &settings;
+    let shortcuts = Rc::new(RefCell::new(settings.active_shortcuts()));
     attach_pages(
         window,
         settings,
@@ -79,7 +82,7 @@ pub fn attach(
         send.clone(),
         &camera_index,
     );
-    attach_shortcuts(window, &shared, &shortcuts, send);
+    attach_shortcuts(window, &shared, &shortcuts, send.clone());
     attach_lanes(window, &shared);
     let files = attach_files(window, &shared);
 
@@ -117,6 +120,20 @@ pub fn attach(
         };
         if let Some(state) = state {
             show(&window, &state);
+            // Each printer has its own.
+            if state.host != shown.host {
+                *shortcuts.borrow_mut() = state.shortcuts.clone();
+            }
+            // Remembered, for the list of printers.
+            if let Some(name) = state.names.best()
+                && state.printer_names.get(&state.host).map(String::as_str) != Some(name)
+                && state.names != shown.names
+            {
+                send(Command::NamePrinter {
+                    host: state.host.clone(),
+                    name: name.into(),
+                });
+            }
             show_shortcuts(&window, &shortcuts.borrow(), &state.printer);
             if state.save == Save::Done && ["lane", "spool"].contains(&window.get_dialog().as_str())
             {
@@ -649,6 +666,14 @@ fn attach_pages(
     dash.set_rotation(settings.rotation.degrees());
     apply_theme(window, settings.light, settings.accent);
     dash.set_accents(ModelRc::new(VecModel::from_iter(ACCENTS.map(rgb))));
+    dash.on_switch_printer({
+        let send = send.clone();
+        move |host| send(Command::SwitchPrinter(host.into()))
+    });
+    dash.on_forget_printer({
+        let send = send.clone();
+        move |host| send(Command::ForgetPrinter(host.into()))
+    });
     dash.on_set_theme({
         let send = send.clone();
         let weak = window.as_weak();
@@ -1395,6 +1420,29 @@ fn show(window: &MainWindow, state: &State) {
     let dash = window.global::<Dash>();
     let online = state.link == Link::Connected && matches!(state.wifi, Wifi::Connected { .. });
     window.set_printer_host(state.host.as_str().into());
+    // The printer in use's own name as soon as it's known, else the remembered one.
+    let name = |host: &String| {
+        let live = (*host == state.host).then(|| state.names.best()).flatten();
+        let saved = state.printer_names.get(host).map(String::as_str);
+        SharedString::from(live.or(saved).unwrap_or_default())
+    };
+    let printers: Vec<SavedPrinter> = state
+        .printers
+        .iter()
+        .map(|host| SavedPrinter {
+            host: host.into(),
+            name: name(host),
+        })
+        .collect();
+    if !dash.get_printers().iter().eq(printers.iter().cloned()) {
+        dash.set_printers(ModelRc::new(VecModel::from(printers)));
+    }
+    let active = name(&state.host);
+    dash.set_printer_name(if active.is_empty() {
+        state.host.as_str().into()
+    } else {
+        active
+    });
     dash.set_title(title.into());
     dash.set_detail(detail.into());
     dash.set_problem(problem);

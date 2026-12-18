@@ -119,6 +119,21 @@ fn main() {
         link: Link::Connected,
         printer,
         host: camera_host.clone().unwrap_or("192.168.1.50".into()),
+        printers: vec![
+            camera_host.clone().unwrap_or("192.168.1.50".into()),
+            "voron.local".into(),
+            "192.168.1.61:7125".into(),
+            "trident.local".into(),
+            "ender.lan:7125".into(),
+        ],
+        shortcuts: Vec::new(),
+        names: Default::default(),
+        printer_names: [
+            ("voron.local", "Voron 2.4"),
+            ("192.168.1.61:7125", "Ender 3"),
+        ]
+        .map(|(host, name)| (host.into(), name.into()))
+        .into(),
         notice: None,
         busy_lanes: vec![("lane3".into(), "load")],
         save: Default::default(),
@@ -228,7 +243,14 @@ fn main() {
         ("home-light", &printing, "home", 0, ""),
         ("filament-light", &printing, "filament", 0, ""),
         ("motion-light", &idle, "motion", 0, ""),
-        ("settings-appearance", &printing, "settings", 0, "appearance"),
+        (
+            "settings-appearance",
+            &printing,
+            "settings",
+            0,
+            "appearance",
+        ),
+        ("settings-printers", &printing, "settings", 0, "printers"),
         ("tune-advance", &printing, "tune", 0, "tune"),
         ("settings", &printing, "settings", 0, ""),
         ("settings-update", &updatable, "settings", 0, ""),
@@ -268,7 +290,11 @@ fn main() {
             host: "192.168.1.50".into(),
             rotation,
             light: name.ends_with("-light") || name == "settings-appearance",
-            accent: if name == "settings-appearance" { 0xff9800 } else { 0x2196f3 },
+            accent: if name == "settings-appearance" {
+                0xff9800
+            } else {
+                0x2196f3
+            },
             shortcuts: if name == "home-plain" || name == "shortcuts-empty" {
                 Vec::new()
             } else {
@@ -285,6 +311,8 @@ fn main() {
         locale::select(language);
         let shared = Shared::default();
         *shared.lock() = state.clone();
+        // As the controller does: the shortcuts of the printer in use.
+        shared.lock().shortcuts = settings.shortcuts.clone();
         if name == "setup-refused" {
             shared.lock().setup.task = Task::Failed(tr("refused").into());
         }

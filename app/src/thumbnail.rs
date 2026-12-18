@@ -1,8 +1,8 @@
 //! The picture a slicer put into a print file, shrunk while it is unpacked.
 
 use crate::{
-    camera::{Canvas, Source, Turn, fetch},
-    discover, jpeg,
+    camera::{Canvas, Source, Turn, fetch, jpeg},
+    discover,
     settings::Endpoint,
 };
 use miniz_oxide::inflate::{
