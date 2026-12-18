@@ -1,0 +1,571 @@
+// The filament changer: its page and dialogs, as on the larger Moondash.
+import { Busy, Icons, Label, Mdi, Palette, Tile } from "widgets.slint";
+import { I18n } from "i18n.slint";
+import { Dash, LaneRow, Swatch, UnitRow } from "dash.slint";
+
+// A column of units, or a row of them above the lanes on an upright screen.
+component UnitList inherits Rectangle {
+    in property <int> selected;
+    in property <bool> in-row;
+    callback select(int);
+    private property <length> cell: root.in-row ? max(88px, (root.width - 4px) / max(1, Dash.units.length)) : 48px;
+    border-radius: 10px;
+    background: Palette.ink.transparentize(92%);
+    clip: true;
+    Flickable {
+        content-width: root.in-row ? Dash.units.length * root.cell + 4px : root.width;
+        content-height: root.in-row ? root.height : Dash.units.length * root.cell + 4px;
+        for unit[index] in Dash.units: Rectangle {
+            x: root.in-row ? 4px + index * root.cell : 4px;
+            y: root.in-row ? 4px : 4px + index * root.cell;
+            width: root.in-row ? root.cell - 4px : root.width - 8px;
+            height: root.in-row ? root.height - 8px : 44px;
+            border-radius: 8px;
+            background: index == root.selected ? Palette.accent.transparentize(84%) : transparent;
+            Label {
+                x: 6px;
+                width: parent.width - 12px;
+                text: unit.name;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: root.in-row ? center : left;
+                color: index == root.selected ? Palette.accent : Palette.ink;
+            }
+            TouchArea { clicked => { root.select(index); } }
+        }
+    }
+}
+
+// Darkens the used-up part of a lane between its bars, so the full color shows what's left.
+component FillShade inherits Rectangle {
+    // From 0 to 1; negative hides the shade.
+    in property <float> fill;
+    in property <color> ink;
+    in property <length> card-height;
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    private property <length> area: root.card-height - root.inset-top - root.inset-bottom;
+    y: root.inset-top;
+    height: root.fill >= 0 ? root.area * (1 - min(1, root.fill)) : 0px;
+    // Without a bar below, an empty spool's shade meets the card's round corners.
+    border-bottom-left-radius: root.inset-bottom == 0px && root.area - root.height < 10px ? 10px : 0px;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    background: #00000059;
+    if root.height >= 4px && root.area - root.height >= (root.inset-bottom > 0px ? 2px : 12px): Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: root.ink.transparentize(65%);
+    }
+}
+
+component LaneAction inherits Rectangle {
+    in property <string> icon;
+    in property <color> ink;
+    in property <string> label;
+    in property <bool> working;
+    in property <bool> enabled: true;
+    callback clicked;
+    background: touch.pressed ? root.ink.transparentize(80%) : transparent;
+    accessible-role: button;
+    VerticalLayout {
+        alignment: center;
+        if !root.working: Mdi { text: root.icon; color: root.ink; opacity: root.enabled ? 1 : 0.4; font-size: 22px; }
+        if !root.working && root.label != "": Label {
+            text: root.label; color: root.ink; opacity: root.enabled ? 1 : 0.4;
+            font-size: 12px; font-weight: 600; horizontal-alignment: center;
+        }
+        if root.working: Busy { color: root.ink; }
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component LaneBar inherits Rectangle {
+    in property <LaneRow> lane;
+    callback edit;
+    callback runout;
+    private property <bool> free: Dash.ready && !Dash.printing && root.lane.busy == "";
+    border-radius: 10px;
+    background: root.lane.color;
+
+    FillShade {
+        fill: root.lane.has-filament ? root.lane.fill : -1;
+        ink: root.lane.ink;
+        card-height: root.height;
+        inset-top: 48px;
+        inset-bottom: 48px;
+    }
+    if root.lane.has-filament: Rectangle {
+        y: 0px;
+        height: 48px;
+        border-top-left-radius: 10px;
+        border-top-right-radius: 10px;
+        background: root.lane.overlay;
+        HorizontalLayout {
+            LaneAction {
+                icon: Icons.pencil; ink: root.lane.ink;
+                enabled: root.free && !root.lane.loaded;
+                clicked => { root.edit(); }
+            }
+            LaneAction {
+                icon: Icons.infinity; ink: root.lane.has-runout ? Palette.success : root.lane.ink;
+                enabled: root.free;
+                clicked => { root.runout(); }
+            }
+        }
+    }
+    VerticalLayout {
+        x: 4px;
+        width: parent.width - 8px;
+        alignment: center;
+        spacing: 3px;
+        Label { text: root.lane.material; color: root.lane.ink; font-size: 17px; font-weight: 600; horizontal-alignment: center; }
+        if root.lane.has-filament && root.lane.weight != "": Label {
+            text: root.lane.weight; color: root.lane.ink; font-size: 12px; horizontal-alignment: center;
+        }
+    }
+    if root.lane.has-filament && !root.lane.loaded: Rectangle {
+        y: parent.height - self.height;
+        height: 48px;
+        border-bottom-left-radius: 10px;
+        border-bottom-right-radius: 10px;
+        background: root.lane.overlay;
+        HorizontalLayout {
+            LaneAction {
+                icon: Icons.eject; ink: root.lane.ink; enabled: root.free;
+                working: root.lane.busy == "eject";
+                clicked => { Dash.eject-lane(root.lane.name); }
+            }
+            LaneAction {
+                icon: Icons.load; ink: root.lane.ink; enabled: root.free;
+                working: root.lane.busy == "load";
+                clicked => { Dash.load-lane(root.lane.name); }
+            }
+        }
+    }
+    if root.lane.loaded: Rectangle {
+        y: parent.height - self.height;
+        height: 48px;
+        border-bottom-left-radius: 10px;
+        border-bottom-right-radius: 10px;
+        background: Palette.accent;
+        LaneAction {
+            icon: Icons.eject; label: I18n.text("unload"); ink: #ffffff; enabled: root.free;
+            working: root.lane.busy == "unload";
+            clicked => { Dash.unload-lane(root.lane.name); }
+        }
+    }
+    Rectangle {
+        border-radius: 10px;
+        border-width: root.lane.loaded ? 2px : 0px;
+        border-color: Palette.accent;
+    }
+}
+
+export component FilamentPage inherits Rectangle {
+    callback edit(string);
+    callback runout(string);
+    private property <int> index: min(Dash.unit-index, Dash.units.length - 1);
+    private property <[LaneRow]> lanes: Dash.units[root.index].lanes;
+
+    if Dash.units.length == 0: Label { text: I18n.text("no_units_present"); color: Palette.info; horizontal-alignment: center; }
+    if Dash.units.length > 0: Rectangle {
+        private property <bool> portrait: self.height > self.width;
+        area := Flickable {
+            x: 8px;
+            y: portrait ? 60px : 8px;
+            width: portrait ? parent.width - 16px : parent.width - 112px;
+            height: parent.height - self.y - 8px;
+            private property <length> lane-width: clamp((self.width + 6px) / max(1, root.lanes.length) - 6px, 70px, 112px);
+            private property <length> used: root.lanes.length * (self.lane-width + 6px) - 6px;
+            content-width: max(self.width, self.used);
+            content-height: self.height;
+            for lane[position] in root.lanes: LaneBar {
+                x: max(0px, (area.width - area.used) / 2) + position * (area.lane-width + 6px);
+                y: 0px;
+                width: area.lane-width;
+                height: area.height;
+                lane: lane;
+                edit => { root.edit(lane.name); }
+                runout => { root.runout(lane.name); }
+            }
+        }
+        UnitList {
+            x: portrait ? 8px : parent.width - 96px;
+            y: 8px;
+            width: portrait ? parent.width - 16px : 88px;
+            height: portrait ? 44px : parent.height - 16px;
+            in-row: portrait;
+            selected: root.index;
+            select(index) => { Dash.unit-index = index; }
+        }
+    }
+}
+
+// Title, content, and the buttons to cancel or save.
+component LaneDialog inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <bool> chip;
+    in property <bool> can-save: true;
+    callback save;
+    callback cancel;
+    background: #000000b0;
+    TouchArea {}
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        border-radius: 10px;
+        background: Palette.surface;
+        VerticalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 6px;
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                Mdi { text: root.icon; width: 24px; font-size: 22px; }
+                title := Label { text: root.title; font-size: 18px; font-weight: 600; }
+                if root.chip: Rectangle {
+                    width: name.preferred-width + 20px;
+                    border-radius: 13px;
+                    border-width: 1px;
+                    border-color: Palette.ink.transparentize(82%);
+                    background: Dash.edit-lane.color;
+                    name := Label { text: Dash.edit-lane.name; color: Dash.edit-lane.ink; font-size: 13px; font-weight: 600; horizontal-alignment: center; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Rectangle { vertical-stretch: 1; @children }
+            if Dash.save-error != "": Label { text: Dash.save-error; color: Palette.error; font-size: 13px; height: 18px; }
+            HorizontalLayout {
+                height: 40px;
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; }
+                Tile { width: 104px; fill: transparent; label: I18n.text(root.can-save ? "cancel" : "close"); enabled: !Dash.saving; clicked => { root.cancel(); } }
+                if root.can-save: Tile {
+                    width: 104px; fill: Palette.accent.transparentize(86%); ink: Palette.accent;
+                    label: Dash.saving ? "" : I18n.text("save"); enabled: !Dash.saving;
+                    clicked => { root.save(); }
+                    if Dash.saving: Busy { color: Palette.accent; }
+                }
+            }
+        }
+    }
+}
+
+component Caption inherits Label {
+    height: 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: Palette.muted;
+}
+
+component Field inherits Rectangle {
+    callback clicked;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: touch.pressed ? Palette.ink : Palette.ink.transparentize(65%);
+    @children
+    touch := TouchArea { enabled: !Dash.saving; clicked => { root.clicked(); } }
+}
+
+component SwatchGrid inherits Rectangle {
+    in property <[Swatch]> colors;
+    callback choose(color);
+    private property <int> columns: max(2, floor((root.width + 8px) / 54px));
+    private property <length> gap: (root.width - root.columns * 46px) / (root.columns - 1);
+    height: ceil(root.colors.length / root.columns) * 56px - 10px;
+    // As few elements as possible: each takes memory.
+    for swatch[index] in root.colors: Rectangle {
+        x: mod(index, root.columns) * (46px + root.gap);
+        y: floor(index / root.columns) * 56px;
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        background: swatch.fill;
+        border-width: swatch.fill == Dash.edit-color ? 3px : 1px;
+        border-color: swatch.fill == Dash.edit-color ? Palette.accent : Palette.ink.transparentize(75%);
+    }
+    TouchArea {
+        clicked => {
+            let column = floor(self.pressed-x / (46px + root.gap));
+            let row = floor(self.pressed-y / 56px);
+            let index = row * root.columns + column;
+            if column < root.columns && index < root.colors.length {
+                root.choose(root.colors[index].fill);
+            }
+        }
+    }
+}
+
+component ColorPicker inherits Rectangle {
+    callback closed;
+    background: Palette.surface;
+    TouchArea {}
+    VerticalLayout {
+        Rectangle {
+            height: 48px;
+            background: Palette.raised;
+            HorizontalLayout {
+                padding: 2px;
+                spacing: 8px;
+                Tile { width: 48px; icon: Icons.close; fill: transparent; clicked => { root.closed(); } }
+                Label { text: I18n.text("afc_choose_color"); font-size: 18px; font-weight: 600; horizontal-stretch: 1; }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                alignment: start;
+                if Dash.other-colors.length > 0: Label { text: I18n.text("other_lane_colors"); font-size: 16px; height: 20px; }
+                if Dash.other-colors.length > 0: SwatchGrid { colors: Dash.other-colors; choose(color) => { Dash.choose-color(color); root.closed(); } }
+                if Dash.other-colors.length > 0: Label { text: I18n.text("other_colors"); font-size: 16px; height: 20px; }
+                SwatchGrid { colors: Dash.swatches; choose(color) => { Dash.choose-color(color); root.closed(); } }
+            }
+        }
+    }
+}
+
+export component LaneEditor inherits Rectangle {
+    callback closed;
+    private property <bool> choosing-material;
+    private property <string> weight: Dash.edit-weight < 0 ? "— g" : Dash.edit-weight + " g";
+    private property <bool> choosing-color;
+    private property <bool> portrait: root.height > root.width;
+
+    LaneDialog {
+        icon: Icons.pencil;
+        title: I18n.text("afc_edit_title");
+        cancel => { root.closed(); }
+        save => { Dash.save-lane(); }
+        body := Rectangle {
+            preview := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.portrait ? parent.width : 100px;
+                height: root.portrait ? parent.height - 200px : parent.height;
+                border-radius: 12px;
+                background: Dash.edit-color;
+                FillShade {
+                    fill: Dash.edit-weight < 0 ? -1 : Dash.edit-weight / 1000;
+                    ink: Dash.edit-ink;
+                    card-height: preview.height;
+                    inset-top: 28px;
+                }
+                Rectangle {
+                    y: 0px;
+                    height: 28px;
+                    border-top-left-radius: 12px;
+                    border-top-right-radius: 12px;
+                    background: Dash.edit-ink.transparentize(88%);
+                    Label { text: Dash.edit-lane.name; color: Dash.edit-ink; font-size: 13px; font-weight: 600; horizontal-alignment: center; width: parent.width - 8px; }
+                }
+                Label {
+                    width: parent.width - 8px;
+                    text: Dash.edit-material == "" ? "—" : Dash.edit-material;
+                    color: Dash.edit-ink; font-size: 22px; font-weight: 600; horizontal-alignment: center;
+                }
+                // Keeps dark spools visible.
+                Rectangle { border-radius: 12px; border-width: 1px; border-color: Palette.ink.transparentize(82%); }
+            }
+            VerticalLayout {
+                x: root.portrait ? 0px : 112px;
+                y: root.portrait ? preview.height + 10px : 0px;
+                width: parent.width - self.x;
+                height: parent.height - self.y;
+                alignment: space-between;
+                VerticalLayout {
+                    Caption { text: I18n.text("filament"); }
+                    material-field := Field {
+                        height: 42px;
+                        clicked => { root.choosing-material = true; }
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 10px;
+                            Label { text: Dash.edit-material == "" ? "—" : Dash.edit-material; font-size: 16px; horizontal-stretch: 1; }
+                            Mdi { text: Icons.menu-down; width: 22px; font-size: 20px; color: Palette.muted; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    Caption { text: I18n.text("color"); }
+                    Field {
+                        height: 42px;
+                        clicked => { root.choosing-color = true; }
+                        HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 26px; height: 26px; border-radius: 4px; border-width: 2px; border-color: Palette.ink.transparentize(70%); background: Dash.edit-color; }
+                            }
+                            Label { text: Dash.edit-hex; font-size: 16px; horizontal-stretch: 1; }
+                            Mdi { text: Icons.palette; width: 22px; font-size: 20px; color: Palette.muted; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    HorizontalLayout {
+                        Caption { text: I18n.text("weight"); horizontal-stretch: 1; }
+                        if root.portrait: Label { text: root.weight; font-size: 15px; font-weight: 600; height: 16px; }
+                    }
+                    HorizontalLayout {
+                        height: 42px;
+                        spacing: 4px;
+                        for by in [-50, -10, -1]: Tile { preferred-width: 40px; horizontal-stretch: root.portrait ? 1 : 0; label: "−" + abs(by); enabled: !Dash.saving; clicked => { Dash.edit-weight = max(0, Dash.edit-weight + by); } }
+                        if !root.portrait: Label {
+                            text: root.weight;
+                            font-size: 17px; font-weight: 600; horizontal-alignment: center; horizontal-stretch: 1;
+                        }
+                        for by in [1, 10, 50]: Tile { preferred-width: 40px; horizontal-stretch: root.portrait ? 1 : 0; label: "+" + by; enabled: !Dash.saving; clicked => { Dash.edit-weight = max(0, Dash.edit-weight) + by; } }
+                    }
+                }
+            }
+        }
+    }
+    if root.choosing-material: Rectangle {
+        TouchArea { clicked => { root.choosing-material = false; } }
+        Rectangle {
+            x: material-field.absolute-position.x - root.absolute-position.x;
+            y: material-field.absolute-position.y - root.absolute-position.y + material-field.height;
+            width: material-field.width;
+            height: min(parent.height - self.y - 8px, materials.preferred-height);
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: Palette.divider;
+            background: Palette.raised;
+            clip: true;
+            Flickable {
+                content-height: materials.preferred-height;
+                materials := VerticalLayout {
+                    padding: 4px;
+                    for material in Dash.materials: Tile {
+                        height: 40px;
+                        label: material;
+                        fill: material == Dash.edit-material ? Palette.accent.transparentize(86%) : transparent;
+                        ink: material == Dash.edit-material ? Palette.accent : Palette.ink;
+                        clicked => { Dash.edit-material = material; root.choosing-material = false; }
+                    }
+                }
+            }
+        }
+    }
+    if root.choosing-color: ColorPicker { closed => { root.choosing-color = false; } }
+}
+
+// The lanes of one unit to pick from, and the units.
+component LaneChoices inherits Rectangle {
+    in property <int> unit;
+    in property <string> selected;
+    in property <bool> locked;
+    // A lane that can't be picked.
+    in property <string> skip;
+    // Only lanes with filament can be picked.
+    in property <bool> need-filament;
+    // Shows the tool each lane stands in for.
+    in property <bool> show-map;
+    callback pick(string);
+    callback select-unit(int);
+    private property <bool> portrait: root.height > root.width;
+    HorizontalLayout {
+        x: 0px;
+        y: root.portrait ? 50px : 0px;
+        width: root.portrait ? parent.width : parent.width - 96px;
+        height: parent.height - self.y;
+        spacing: 6px;
+        for lane in Dash.units[root.unit].lanes: choice := Rectangle {
+            private property <bool> locked: root.locked || lane.name == root.skip || (root.need-filament && !lane.has-filament);
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            border-radius: 10px;
+            background: lane.color;
+            opacity: self.locked ? 0.5 : 1;
+            FillShade { fill: lane.has-filament ? lane.fill : -1; ink: lane.ink; card-height: choice.height; inset-top: 26px; }
+            Rectangle {
+                y: 0px;
+                height: 26px;
+                border-top-left-radius: 10px;
+                border-top-right-radius: 10px;
+                background: lane.overlay;
+                Label { text: lane.name; color: lane.ink; font-size: 12px; font-weight: 600; width: parent.width - 6px; horizontal-alignment: center; }
+            }
+            VerticalLayout {
+                y: 26px;
+                height: parent.height - 26px;
+                alignment: center;
+                if root.selected == lane.name: Mdi { text: Icons.check-circle; color: lane.ink; }
+                Label { text: lane.has-filament ? lane.material : "—"; color: lane.ink; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
+                if lane.has-filament && lane.weight != "": Label { text: lane.weight; color: lane.ink; font-size: 12px; horizontal-alignment: center; }
+                if root.show-map && lane.map != "": Label { text: lane.map; color: lane.ink; font-size: 13px; font-weight: 600; horizontal-alignment: center; }
+            }
+            Rectangle { border-radius: 10px; border-width: root.selected == lane.name ? 2px : 0px; border-color: Palette.accent; }
+            TouchArea { enabled: !choice.locked; clicked => { root.pick(lane.name); } }
+        }
+    }
+    UnitList {
+        x: root.portrait ? 0px : parent.width - 88px;
+        y: 0px;
+        width: root.portrait ? parent.width : 88px;
+        height: root.portrait ? 44px : parent.height;
+        in-row: root.portrait;
+        selected: root.unit;
+        select(index) => { root.select-unit(index); }
+    }
+}
+
+// Print files: the lane a tool prints from. Picking one maps it right away.
+export component ToolLaneDialog inherits Rectangle {
+    callback closed;
+    private property <int> index: min(Dash.map-unit, Dash.units.length - 1);
+    LaneDialog {
+        icon: Icons.tray-arrow-down;
+        title: I18n.text("select_lane") + " · " + Dash.map-tool.name;
+        can-save: false;
+        cancel => { root.closed(); }
+        LaneChoices {
+            unit: root.index;
+            selected: Dash.map-tool.lane;
+            show-map: true;
+            pick(lane) => { Dash.map-lane(lane); }
+            select-unit(index) => { Dash.map-unit = index; }
+        }
+    }
+}
+
+// Infinite Spool: the lane AFC switches to when this one runs out.
+export component SpoolDialog inherits Rectangle {
+    callback closed;
+    private property <int> index: min(Dash.runout-unit, Dash.units.length - 1);
+    private property <bool> off: Dash.edit-runout == "NONE";
+    LaneDialog {
+        icon: Icons.infinity;
+        title: I18n.text("afc_spool_title");
+        chip: true;
+        cancel => { root.closed(); }
+        save => { Dash.save-runout(); }
+        VerticalLayout {
+            spacing: 6px;
+            Tile {
+                height: 38px;
+                label: I18n.text("afc_spool_disabled");
+                fill: root.off ? Palette.accent.transparentize(86%) : Palette.raised;
+                ink: root.off ? Palette.accent : Palette.ink;
+                clicked => { Dash.edit-runout = "NONE"; }
+            }
+            LaneChoices {
+                vertical-stretch: 1;
+                unit: root.index;
+                selected: Dash.edit-runout;
+                locked: Dash.saving;
+                skip: Dash.edit-lane.name;
+                need-filament: true;
+                pick(lane) => { Dash.edit-runout = lane; }
+                select-unit(index) => { Dash.runout-unit = index; }
+            }
+        }
+    }
+}

@@ -78,6 +78,8 @@ mod tests {
         assert_eq!(text("bed", "xx"), "Bed");
         for (file, source) in [
             ("main", include_str!("../ui/main.slint")),
+            ("afc", include_str!("../ui/afc.slint")),
+            ("shortcuts", include_str!("../ui/shortcuts.slint")),
             ("pages", include_str!("../ui/pages.slint")),
             ("setup", include_str!("../ui/setup.slint")),
             ("keyboard", include_str!("../ui/keyboard.slint")),

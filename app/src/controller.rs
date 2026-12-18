@@ -6,7 +6,7 @@ use crate::{
     locale::{self, tr, tr_with},
     moonraker::{self, Client},
     printer::Printer,
-    settings::{Endpoint, Settings},
+    settings::{Endpoint, Rotation, Settings, Shortcut},
     state::{Link, Network, Shared, Task, Wifi},
 };
 use std::{
@@ -58,7 +58,8 @@ pub enum Command {
         brightness: u8,
         sleep_minutes: u8,
     },
-    SetShortcuts(Vec<String>),
+    SetRotation(Rotation),
+    SetShortcuts(Vec<Shortcut>),
     Restart,
     /// Forgets all settings and restarts.
     Reset,
@@ -104,6 +105,7 @@ struct Controller {
 
 impl Controller {
     fn run(mut self) {
+        let mut stack = usize::MAX;
         self.keep_connected();
         loop {
             let command = match self.next.take() {
@@ -133,6 +135,10 @@ impl Controller {
                     self.settings.sleep_minutes = sleep_minutes;
                     self.save();
                 }
+                Some(Command::SetRotation(rotation)) => {
+                    self.settings.rotation = rotation;
+                    self.save();
+                }
                 Some(Command::SetShortcuts(shortcuts)) => {
                     self.settings.shortcuts = shortcuts;
                     self.save();
@@ -147,6 +153,11 @@ impl Controller {
                 None => {}
             }
             self.keep_connected();
+            let left = crate::stack_left();
+            if left < stack {
+                stack = left;
+                log::info!("controller: stack {left}");
+            }
         }
     }
 
@@ -203,7 +214,7 @@ impl Controller {
             Ok(client) => self.client = Some(client),
             Err(error) => {
                 log::error!("Moonraker client: {error}");
-                self.shared.lock().link = Link::Failed(error);
+                *self.shared.lock().live().0 = Link::Failed(error);
             }
         }
     }
@@ -308,8 +319,9 @@ impl Controller {
             self.settings = settings;
             self.client = None;
             let mut state = self.shared.lock();
-            state.link = Link::Connecting;
-            state.printer = Printer::default();
+            let (link, printer) = state.live();
+            *link = Link::Connecting;
+            *printer = Printer::default();
             state.host = self.settings.host.clone();
             drop(state);
             self.start_client();

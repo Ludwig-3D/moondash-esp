@@ -2872,26 +2872,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "moondash-sc01-app"
-version = "0.1.0"
+name = "moondash-esp"
+version = "0.0.1"
+dependencies = [
+ "embuild",
+ "esp-idf-svc",
+ "log",
+ "moondash-esp-app",
+ "slint",
+]
+
+[[package]]
+name = "moondash-esp-app"
+version = "0.0.1"
 dependencies = [
  "log",
+ "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
  "tungstenite",
-]
-
-[[package]]
-name = "moondash-sc01-plus"
-version = "0.1.0"
-dependencies = [
- "embuild",
- "esp-idf-svc",
- "log",
- "moondash-sc01-app",
- "slint",
 ]
 
 [[package]]

@@ -1,0 +1,290 @@
+// The shortcut button's setup, as on the larger Moondash.
+import { BigIcon, Icons, Label, Mdi, Palette, Pictures, Tile } from "widgets.slint";
+import { I18n } from "i18n.slint";
+import { Dash } from "dash.slint";
+import { Keyboard } from "keyboard.slint";
+
+export component ShortcutsPage inherits Rectangle {
+    callback close;
+    callback edit;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+        Rectangle {
+            height: 48px;
+            border-radius: 6px;
+            background: Palette.surface;
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 8px;
+                Tile { width: 44px; icon: Icons.back; fill: transparent; clicked => { root.close(); } }
+                Label { text: I18n.text("shortcuts"); font-size: root.width < 350px ? 16px : 18px; }
+                Label { text: Dash.shortcuts.length + " / " + Dash.most-shortcuts; color: Palette.muted; horizontal-stretch: 1; }
+                Tile {
+                    width: root.width < 350px ? 104px : 132px;
+                    label: (root.width < 350px ? "" : "+ ") + I18n.text("shortcut_add");
+                    fill: Palette.accent.transparentize(85%);
+                    ink: Palette.accent;
+                    enabled: Dash.shortcuts.length < Dash.most-shortcuts;
+                    clicked => { Dash.open-shortcut(-1); root.edit(); }
+                }
+            }
+        }
+        if Dash.shortcuts.length == 0: Rectangle {
+            height: 130px;
+            border-radius: 8px;
+            background: Palette.surface;
+            VerticalLayout {
+                padding: 12px;
+                alignment: center;
+                spacing: 6px;
+                BigIcon { source: Pictures.tap-button; color: Palette.muted; }
+                Text { text: I18n.text("shortcuts_empty"); color: Palette.muted; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; }
+            }
+        }
+        for shortcut[index] in Dash.shortcuts: Rectangle {
+            height: 62px;
+            border-radius: 8px;
+            background: Palette.surface;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 38px;
+                        height: 38px;
+                        border-radius: 8px;
+                        background: Palette.accent.transparentize(85%);
+                        Mdi { text: shortcut.icon; font-size: 22px; color: Palette.accent; }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    Label { text: shortcut.name; font-size: 16px; font-weight: 600; }
+                    Label { text: shortcut.detail; font-size: 13px; color: Palette.muted; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 99px;
+                        height: 46px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Palette.divider;
+                        HorizontalLayout {
+                            padding: 1px;
+                            Tile { width: 48px; icon: Icons.pencil; fill: transparent; clicked => { Dash.open-shortcut(index); root.edit(); } }
+                            Rectangle { width: 1px; background: Palette.divider; }
+                            Tile { width: 48px; icon: Icons.trash; ink: Palette.error; fill: transparent; clicked => { Dash.remove-shortcut(index); } }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <string> icon;
+    in property <bool> dropdown;
+    callback clicked;
+    height: 44px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: touch.pressed ? Palette.ink : Palette.ink.transparentize(65%);
+    accessible-role: button;
+    accessible-label: root.caption;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 5px;
+        if root.icon != "": Mdi { text: root.icon; width: 24px; font-size: 20px; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            if root.value != "" || root.icon != "": Label { text: root.caption; color: Palette.muted; font-size: 11px; }
+            if root.icon == "": Label { text: root.value == "" ? root.caption : root.value; color: root.value == "" ? Palette.muted : Palette.ink; }
+        }
+        if root.dropdown: Mdi { text: Icons.menu-down; width: 18px; font-size: 18px; color: Palette.muted; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Only has elements for the rows in view: a printer can have a hundred macros, and
+// elements for all of them would take more memory than the device has.
+component OptionList inherits Flickable {
+    in property <string> current;
+    callback chosen(string);
+    private property <length> row-height: 40px;
+    private property <int> first: max(0, floor(-self.content-y / root.row-height));
+    private property <string> filter: Dash.filter;
+    changed filter => { root.content-y = 0px; }
+    content-height: Dash.options.length * root.row-height;
+    for slot in ceil(root.height / root.row-height) + 1: Rectangle {
+        private property <int> index: root.first + slot;
+        private property <string> label: Dash.options[self.index].label;
+        x: 0px;
+        y: self.index * root.row-height;
+        width: root.width;
+        height: root.row-height;
+        visible: self.index < Dash.options.length;
+        border-radius: 5px;
+        background: touch.pressed ? Palette.raised : self.label == root.current ? Palette.accent.transparentize(86%) : transparent;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            if Dash.options[index].icon != "": Mdi { text: Dash.options[index].icon; width: 24px; font-size: 20px; }
+            Label { text: label == "" ? I18n.text("network_none") : label; font-size: 15px; horizontal-stretch: 1; }
+        }
+        touch := TouchArea { enabled: index < Dash.options.length; clicked => { root.chosen(label); } }
+    }
+}
+
+export component ShortcutEditor inherits Rectangle {
+    callback closed;
+    pure callback without-last(string) -> string;
+    // The field whose choices are shown, and the one being typed.
+    private property <string> picker;
+    private property <string> typing;
+    private property <string> typed;
+    private property <string> threshold: Dash.edit-sensor.starts-with("output_pin ") || Dash.edit-sensor.starts-with("led ") ? "0.5"
+        : Dash.edit-sensor != "" ? "0.2" : "";
+
+    pure function title(field: string) -> string {
+        return field == "icon" ? I18n.text("shortcut_icon") : field == "inactive" ? I18n.text("shortcut_macro_inactive")
+            : field == "active" ? I18n.text("shortcut_macro_active") : field == "sensor" ? I18n.text("shortcut_sensor")
+            : field == "filter" ? I18n.text("shortcut_filter") : I18n.text("shortcut_name");
+    }
+    pure function value(field: string) -> string {
+        return field == "icon" ? Dash.edit-icon : field == "inactive" ? Dash.edit-inactive : field == "active" ? Dash.edit-active
+            : field == "sensor" ? Dash.edit-sensor : field == "filter" ? Dash.filter : Dash.edit-name;
+    }
+    function pick(field: string) {
+        Dash.filter = "";
+        Dash.find-options(field, "");
+        root.picker = field;
+    }
+    function type(field: string) {
+        root.typed = root.value(field);
+        root.typing = field;
+    }
+    function store(field: string, value: string) {
+        if field == "icon" { Dash.edit-icon = value; Dash.edit-glyph = Dash.glyph(value); }
+        else if field == "inactive" { Dash.edit-inactive = value; }
+        else if field == "active" { Dash.edit-active = value; }
+        else if field == "sensor" { Dash.edit-sensor = value; }
+        else if field == "filter" { Dash.filter = value; Dash.find-options(root.picker, value); }
+        else { Dash.edit-name = value; }
+    }
+
+    background: #000000b0;
+    TouchArea {}
+    // The keyboard replaces the rest, which keeps the least in memory.
+    if root.typing == "": Rectangle {
+        width: parent.width - 16px;
+        height: min(parent.height - 16px, 304px);
+        border-radius: 10px;
+        background: Palette.surface;
+        VerticalLayout {
+            padding: 12px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            Label { text: I18n.text("shortcut_editor_title"); font-size: 20px; height: 26px; }
+            HorizontalLayout {
+                spacing: 10px;
+                Field { horizontal-stretch: 1; caption: root.title("name"); value: Dash.edit-name; clicked => { root.type("name"); } }
+                Field { width: 112px; caption: root.title("icon"); icon: Dash.edit-glyph; dropdown: true; clicked => { root.pick("icon"); } }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                for field in ["inactive", "active"]: Field {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    caption: root.title(field); value: root.value(field); dropdown: true;
+                    clicked => { root.pick(field); }
+                }
+            }
+            Field { caption: root.title("sensor"); value: Dash.edit-sensor; dropdown: true; clicked => { root.pick("sensor"); } }
+            Rectangle {
+                private property <color> tone: Dash.edit-error != "" ? Palette.error : Palette.info;
+                vertical-stretch: 1;
+                border-radius: 5px;
+                background: self.tone.transparentize(88%);
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 10px; spacing: 8px;
+                    Mdi { text: Icons.about; width: 20px; font-size: 20px; color: tone; }
+                    Label {
+                        horizontal-stretch: 1;
+                        color: tone;
+                        wrap: word-wrap;
+                        font-size: root.width < 400px ? 12px : 14px;
+                        text: Dash.edit-error != "" ? Dash.edit-error : root.threshold == "" ? I18n.text("shortcut_threshold_none")
+                            : I18n.text("shortcut_threshold_auto") + " " + root.threshold;
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 40px;
+                spacing: 8px;
+                alignment: end;
+                Tile { width: 112px; label: I18n.text("cancel"); fill: transparent; clicked => { root.closed(); } }
+                Tile {
+                    width: 112px; label: I18n.text("save");
+                    fill: Palette.accent.transparentize(88%); ink: Palette.accent;
+                    enabled: Dash.edit-name != "" && Dash.edit-inactive != "";
+                    clicked => { if Dash.save-shortcut() { root.closed(); } }
+                }
+            }
+        }
+    }
+    if root.picker != "" && root.typing == "": Rectangle {
+        background: #00000065;
+        TouchArea { clicked => { root.picker = ""; } }
+        Rectangle {
+            width: min(440px, parent.width - 20px);
+            height: min(440px, parent.height - 12px);
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Palette.divider;
+            background: Palette.surface;
+            TouchArea {}
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                Label { text: root.title(root.picker); font-size: 17px; height: 24px; }
+                if root.picker != "icon": Field { caption: root.title("filter"); value: Dash.filter; clicked => { root.type("filter"); } }
+                OptionList {
+                    vertical-stretch: 1;
+                    current: root.value(root.picker);
+                    chosen(value) => { root.store(root.picker, value); root.picker = ""; }
+                }
+                HorizontalLayout {
+                    height: 40px;
+                    spacing: 8px;
+                    alignment: end;
+                    Tile { width: 84px; label: I18n.text("back"); fill: transparent; clicked => { root.picker = ""; } }
+                    if root.picker == "inactive" || root.picker == "active": Tile {
+                        width: 168px; label: I18n.text("shortcut_enter_command");
+                        fill: Palette.accent.transparentize(88%); ink: Palette.accent;
+                        clicked => { root.type(root.picker); root.picker = ""; }
+                    }
+                }
+            }
+        }
+    }
+    if root.typing != "": Keyboard {
+        title: root.title(root.typing);
+        value <=> root.typed;
+        without-last(text) => { root.without-last(text) }
+        done => { root.store(root.typing, root.typed); root.typing = ""; }
+        cancelled => { root.typing = ""; }
+    }
+}

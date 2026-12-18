@@ -1,10 +1,13 @@
+# The chip and the files in `boards` are those of the WT32-SC01 Plus. Other boards override
+# them with a file for `cargo --config`; see src/board/mod.rs.
 [build]
 target = "xtensa-esp32s3-espidf"
 
 [target.xtensa-esp32s3-espidf]
 linker = "ldproxy"
 # Asks before it connects: other Espressif boards look the same over USB.
-runner = "espflash flash --monitor --confirm-port"
+# Clearing otadata boots the flashed slot, also after an update ran from the other one.
+runner = "espflash flash --monitor --confirm-port --flash-size 16mb --partition-table boards/wt32-sc01-plus/partitions.csv --erase-parts otadata"
 rustflags = ["--cfg", "espidf_time64"]
 
 [unstable]
@@ -12,5 +15,6 @@ build-std = ["std", "panic_abort"]
 
 [env]
 MCU = "esp32s3"
+ESP_IDF_SDKCONFIG_DEFAULTS = "sdkconfig.defaults;boards/wt32-sc01-plus/sdkconfig.defaults"
 ESP_IDF_VERSION = "v5.5.5"
 ESP_IDF_TOOLS_INSTALL_DIR = "workspace"

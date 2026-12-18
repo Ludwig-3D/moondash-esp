@@ -5,7 +5,11 @@ use esp_idf_svc::{
     nvs::{EspDefaultNvsPartition, EspNvs, NvsDefault},
     sys::EspError,
 };
-use moondash_sc01_app::{controller, locale::tr_with, settings::Settings};
+use moondash_esp_app::{
+    controller,
+    locale::tr_with,
+    settings::{Rotation, Settings, Shortcut},
+};
 
 pub struct Store(EspNvs<NvsDefault>);
 
@@ -31,11 +35,10 @@ impl Store {
             language: read("language")?,
             brightness: self.0.get_u8("brightness")?.unwrap_or(defaults.brightness),
             sleep_minutes: self.0.get_u8("sleep")?.unwrap_or(defaults.sleep_minutes),
-            shortcuts: read("shortcuts")?
-                .split(',')
-                .filter(|name| !name.is_empty())
-                .map(str::to_owned)
-                .collect(),
+            rotation: Rotation::from_degrees(
+                i32::from(self.0.get_u8("rotation")?.unwrap_or_default()) * 90,
+            ),
+            shortcuts: Shortcut::from_text(&read("shortcuts")?),
             ssid: read("ssid")?,
             password: read("password")?,
             host: read("host")?,
@@ -47,7 +50,10 @@ impl Store {
         self.0.set_str("password", &settings.password)?;
         self.0.set_str("host", &settings.host)?;
         self.0.set_str("language", &settings.language)?;
-        self.0.set_str("shortcuts", &settings.shortcuts.join(","))?;
+        self.0
+            .set_str("shortcuts", &Shortcut::to_text(&settings.shortcuts))?;
+        self.0
+            .set_u8("rotation", settings.rotation.quarters() as u8)?;
         self.0.set_u8("brightness", settings.brightness)?;
         self.0.set_u8("sleep", settings.sleep_minutes)
     }

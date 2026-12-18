@@ -1,0 +1,70 @@
+import { Icons, Label, ListRow, Mdi, Palette, Tile } from "widgets.slint";
+import { I18n } from "i18n.slint";
+import { Dash } from "dash.slint";
+
+// One scenario that can be started and stopped.
+component SimulationRow inherits ListRow {
+    in property <bool> on;
+    trailing: root.on ? Icons.stop : Icons.play;
+    trailing-color: root.on ? Palette.error : Palette.accent;
+}
+
+// Tries the interface with pretend printer states, as on Moondash's developer page.
+export component DevPage inherits Rectangle {
+    callback close;
+    Flickable {
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            alignment: start;
+            Rectangle {
+                height: 48px;
+                border-radius: 6px;
+                background: Palette.surface;
+                HorizontalLayout {
+                    padding: 4px;
+                    spacing: 8px;
+                    Tile { width: 44px; icon: Icons.back; fill: transparent; clicked => { root.close(); } }
+                    Label { text: I18n.text("developer"); font-size: 18px; horizontal-stretch: 1; }
+                }
+            }
+            Text { text: I18n.text("dev_hint"); color: Palette.muted; font-size: 13px; wrap: word-wrap; }
+            SimulationRow {
+                icon: Icons.printer; title: I18n.text("dev_print"); on: Dash.simulated[0];
+                clicked => { Dash.simulate("print"); }
+            }
+            SimulationRow {
+                icon: Icons.filament; title: I18n.text("dev_afc"); on: Dash.simulated[1];
+                clicked => { Dash.simulate("afc"); }
+            }
+            if Dash.simulated[1]: ListRow {
+                icon: Icons.load; title: I18n.text("dev_insert");
+                clicked => { Dash.insert-filament(); }
+            }
+            SimulationRow {
+                icon: Icons.alert; title: I18n.text("dev_error"); on: Dash.simulated[2];
+                clicked => { Dash.simulate("error"); }
+            }
+            SimulationRow {
+                icon: Icons.wifi-off; title: I18n.text("dev_offline"); on: Dash.simulated[3];
+                clicked => { Dash.simulate("offline"); }
+            }
+            if Dash.device-info != "": Rectangle {
+                height: info.preferred-height;
+                border-radius: 6px;
+                background: Palette.surface;
+                info := VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Mdi { text: Icons.chip; width: 24px; }
+                        Label { text: I18n.text("dev_device"); font-size: 16px; }
+                    }
+                    Text { text: Dash.device-info; color: Palette.muted; font-size: 13px; wrap: word-wrap; }
+                }
+            }
+        }
+    }
+}

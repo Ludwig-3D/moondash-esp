@@ -1,15 +1,15 @@
-//! The SC01 Plus interface in a desktop window, against a real Moonraker.
-//! Usage: moondash-sc01-simulator [moonraker-address]
+//! The interface in a desktop window, against a real Moonraker.
+//! Usage: moondash-esp-simulator [moonraker-address]
 //! Without an address or saved settings it starts with the setup.
 
-use moondash_sc01_app::{
-    MainWindow,
+use moondash_esp_app::{
+    Dash, MainWindow,
     controller::{self, Store, WifiDriver},
-    settings::Settings,
+    settings::{Rotation, Settings},
     state::{Network, Shared},
     view,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, LogicalSize, Timer, TimerMode};
 use std::{
     error::Error,
     fs,
@@ -19,6 +19,8 @@ use std::{
 };
 
 const SETTINGS: &str = "simulator-settings.json";
+/// The short and long side of the simulated panel.
+const PANEL: (u32, u32) = (320, 480);
 
 struct StderrLog;
 
@@ -118,6 +120,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     let window = MainWindow::new()?;
     let _timer = view::attach(&window, &settings, shared, commands);
+    let turning = Timer::default();
+    let weak = window.as_weak();
+    let mut shown = None;
+    turning.start(TimerMode::Repeated, Duration::from_millis(50), move || {
+        let Some(window) = weak.upgrade() else { return };
+        let rotation = Rotation::from_degrees(window.global::<Dash>().get_rotation());
+        if shown != Some(rotation) {
+            shown = Some(rotation);
+            let (width, height) = rotation.size(PANEL);
+            let size = LogicalSize::new(width as f32, height as f32);
+            window.window().set_size(size);
+        }
+    });
     window.run()?;
     Ok(())
 }

@@ -1,7 +1,7 @@
 [package]
-name = "moondash-sc01-app"
-version = "0.1.0"
-description = "Moondash UI and Moonraker client shared by the SC01 Plus firmware and the simulator"
+name = "moondash-esp-app"
+version = "0.0.1"
+description = "Moondash UI and Moonraker client shared by the firmware and the simulator"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -15,6 +15,7 @@ embedded = ["slint/libm", "slint/unsafe-single-threaded"]
 
 [dependencies]
 log = "0.4"
+miniz_oxide = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "renderer-software"] }

@@ -1,21 +1,19 @@
-mod display;
+mod board;
+mod crash;
+mod drivers;
 mod store;
 mod touch;
+mod update;
 mod wifi;
 
-use display::Display;
+use board::Parts;
 use esp_idf_svc::{
-    hal::{
-        ledc::{LedcDriver, LedcTimerDriver, config::TimerConfig},
-        peripherals::Peripherals,
-        reset,
-        units::FromValueType,
-    },
+    hal::{peripherals::Peripherals, reset},
     log::EspLogger,
     nvs::EspDefaultNvsPartition,
     sys,
 };
-use moondash_sc01_app::{Dash, MainWindow, controller, state::Shared, view};
+use moondash_esp_app::{Dash, MainWindow, controller, settings::Rotation, state::Shared, view};
 use slint::{
     ComponentHandle, PhysicalSize, PlatformError,
     platform::{
@@ -30,13 +28,14 @@ use std::{
     time::{Duration, Instant},
 };
 use store::Store;
-use touch::Touch;
 use wifi::Wifi;
 
 /// How often touch is checked while nothing moves on screen.
 const IDLE_DELAY: Duration = Duration::from_millis(10);
 const UI_PRIORITY: u32 = 6;
 const REPORT_INTERVAL: Duration = Duration::from_secs(60);
+/// How often the developer page's device information is renewed.
+const INFO_INTERVAL: Duration = Duration::from_secs(2);
 
 struct Board {
     window: Rc<MinimalSoftwareWindow>,
@@ -64,20 +63,20 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    log::info!("Moondash SC01 Plus {}", env!("CARGO_PKG_VERSION"));
-    let peripherals = Peripherals::take()?;
-    let pins = peripherals.pins;
-
-    // Dark until the first frame is drawn.
-    let backlight_timer = LedcTimerDriver::new(
-        peripherals.ledc.timer0,
-        &TimerConfig::new().frequency(5.kHz().into()),
-    )?;
-    let mut backlight = LedcDriver::new(peripherals.ledc.channel0, &backlight_timer, pins.gpio45)?;
-    backlight.set_duty(0)?;
-
-    let mut display = Display::new()?;
-    let mut touch = Touch::new(peripherals.i2c0, pins.gpio6, pins.gpio5)?;
+    log::info!(
+        "Moondash {} for {}, running from {}",
+        env!("CARGO_PKG_VERSION"),
+        board::NAME,
+        update::running_slot()
+    );
+    let start = crash::report();
+    log::info!("{start}");
+    let Parts {
+        mut display,
+        mut touch,
+        mut backlight,
+        modem,
+    } = board::start(Peripherals::take()?)?;
 
     let partition = EspDefaultNvsPartition::take()?;
     let store = Store::new(partition.clone())?;
@@ -90,17 +89,19 @@ fn run() -> Result<(), Box<dyn Error>> {
         started: Instant::now(),
     }))
     .map_err(|error| error.to_string())?;
-    screen.set_size(PhysicalSize::new(
-        display::WIDTH as u32,
-        display::HEIGHT as u32,
-    ));
+    let mut rotation = settings.rotation;
+    display.rotate(rotation)?;
+    touch.rotate(rotation);
+    screen.set_size(screen_size(rotation));
     let window = MainWindow::new().map_err(ui_error)?;
     let commands = controller::start(
         settings.clone(),
         shared.clone(),
-        Box::new(Wifi::new(peripherals.modem, partition)?),
+        Box::new(Wifi::new(modem, partition)?),
         Box::new(store),
     )?;
+    let version = env!("CARGO_PKG_VERSION");
+    moondash_esp_app::update::start(shared.clone(), Box::new(update::Ota), board::NAME, version)?;
     let _timer = view::attach(&window, &settings, shared, commands);
     window.show().map_err(ui_error)?;
 
@@ -116,8 +117,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut last_touch = Instant::now();
     // The touch that wakes the screen shouldn't press what's below it.
     let mut waking = false;
+    let mut was_asleep = false;
     let mut touch_failed = false;
     let mut last_report = Instant::now();
+    let mut last_info: Option<Instant> = None;
+    let started = Instant::now();
     loop {
         // SAFETY: this task was added to the watchdog above.
         sys::esp!(unsafe { sys::esp_task_wdt_reset() })?;
@@ -144,29 +148,65 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         }
         slint::platform::update_timers_and_animations();
+        let turned = Rotation::from_degrees(dash.get_rotation());
+        let redraw = turned != rotation;
+        if redraw {
+            rotation = turned;
+            display.rotate(rotation)?;
+            touch.rotate(rotation);
+            screen.set_size(screen_size(rotation));
+            screen.request_redraw();
+        }
         let drawn = screen.draw_if_needed(|renderer| {
+            if redraw {
+                // Switching forgets what is already on the screen.
+                renderer.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
+                renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+            }
             renderer.render_by_line(&mut display);
         });
         if let Some(error) = display.take_error() {
             log::error!("display: {error}");
         }
         drawn_once |= drawn;
+        // New filament also wakes the screen.
+        if was_asleep && !dash.get_asleep() {
+            last_touch = Instant::now();
+        }
         let sleep_after = Duration::from_secs(60 * dash.get_sleep_minutes().max(0) as u64);
         if !sleep_after.is_zero() && last_touch.elapsed() >= sleep_after && !dash.get_asleep() {
             dash.set_asleep(true);
         }
+        was_asleep = dash.get_asleep();
         let wanted = if drawn_once && !dash.get_asleep() {
             dash.get_brightness().clamp(1, 100) as u32
         } else {
             0
         };
         if wanted != light {
-            backlight.set_duty(backlight.get_max_duty() * wanted / 100)?;
+            backlight.set(wanted)?;
             light = wanted;
+        }
+        if window.get_page() != "dev" {
+            last_info = None;
+        } else if last_info.is_none_or(|at| at.elapsed() >= INFO_INTERVAL) {
+            last_info = Some(Instant::now());
+            let minutes = started.elapsed().as_secs() / 60;
+            dash.set_device_info(
+                format!(
+                    "{}\n{}, up {} h {:02} min\n{start}",
+                    memory(),
+                    board::NAME,
+                    minutes / 60,
+                    minutes % 60,
+                )
+                .into(),
+            );
         }
         if last_report.elapsed() >= REPORT_INTERVAL {
             last_report = Instant::now();
-            report();
+            log::info!("free: {}", memory());
+            log::info!("{start}");
             log::info!(
                 "showing {}, setup step {}, printer online: {}",
                 window.get_page(),
@@ -182,12 +222,18 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 }
 
+fn screen_size(rotation: Rotation) -> PhysicalSize {
+    let (width, height) = rotation.size(board::PANEL);
+    PhysicalSize::new(width, height)
+}
+
 /// Slint's error only implements `Error` with its std feature.
 fn ui_error(error: PlatformError) -> String {
     error.to_string()
 }
 
-fn report() {
+/// Free memory, in kilobytes.
+fn memory() -> String {
     // SAFETY: these only read counters of the allocator and the current task.
     let (internal, lowest, largest, psram, stack) = unsafe {
         (
@@ -198,7 +244,12 @@ fn report() {
             sys::uxTaskGetStackHighWaterMark(std::ptr::null_mut()),
         )
     };
-    log::info!(
-        "free: RAM {internal} (lowest {lowest}, largest block {largest}), PSRAM {psram}, UI stack {stack}"
-    );
+    format!(
+        "RAM {} KB (lowest {} KB, largest block {} KB), PSRAM {} KB, UI stack {} KB",
+        internal / 1024,
+        lowest / 1024,
+        largest / 1024,
+        psram / 1024,
+        stack / 1024
+    )
 }

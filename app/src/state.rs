@@ -1,4 +1,4 @@
-use crate::{discover::Found, printer::Printer};
+use crate::{discover::Found, locale::tr, printer::Printer, simulation::Simulation};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -33,8 +33,21 @@ pub struct State {
     pub host: String,
     /// What the printer said about a failed request.
     pub notice: Option<String>,
-    /// The filament lane a request is still moving.
-    pub busy_lane: Option<String>,
+    /// The filament lanes being moved, with "load", "unload" or "eject".
+    pub busy_lanes: Vec<(String, &'static str)>,
+    /// Saving what was chosen in a lane's dialog.
+    pub save: Save,
+    pub simulation: Simulation,
+    pub update: crate::update::Update,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Save {
+    #[default]
+    None,
+    Running,
+    Failed(String),
+    Done,
 }
 
 /// Something the user asks the printer to do.
@@ -60,6 +73,20 @@ pub enum Request {
     LoadLane(String),
     UnloadLane(String),
     EjectLane(String),
+    EditLane {
+        lane: String,
+        material: String,
+        color: u32,
+        /// In grams.
+        weight: Option<u32>,
+    },
+    /// The lane to continue with when the first one runs out, or "NONE".
+    SetRunout(String, String),
+    /// The file's path from the top folder.
+    StartPrint(String),
+    /// The lane a tool such as "T1" prints from. AFC gives the lane's old tool to the
+    /// lane that had this one.
+    MapLane(String, String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +138,21 @@ impl Shared {
     /// Passes a request to the Moonraker client. Without a connection it's dropped:
     /// acting on it minutes later would be a surprise.
     pub fn request(&self, request: Request) {
-        if self.lock().link == Link::Connected {
+        let saves = matches!(request, Request::EditLane { .. } | Request::SetRunout(..));
+        let mut state = self.lock();
+        if state.simulate_request(&request) {
+            return;
+        }
+        let connected = state.link == Link::Connected;
+        if saves {
+            state.save = if connected {
+                Save::Running
+            } else {
+                Save::Failed(tr("s_no_connection").into())
+            };
+        }
+        drop(state);
+        if connected {
             lock(&self.0.requests).push(request);
         }
     }

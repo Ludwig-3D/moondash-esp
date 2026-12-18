@@ -8,7 +8,120 @@ pub const MAX_PASSWORD: usize = 64;
 /// The backlight can't be turned off by accident.
 pub const MIN_BRIGHTNESS: u8 = 10;
 /// More don't fit on the action bar.
-pub const MAX_SHORTCUTS: usize = 2;
+pub const MAX_SHORTCUTS: usize = 1;
+
+/// The icons to choose from, named as in Moondash's configuration.
+pub const SHORTCUT_ICONS: [&str; 6] = [
+    "mdi-lightbulb",
+    "mdi-fan",
+    "mdi-printer-3d",
+    "mdi-printer-3d-nozzle-heat",
+    "mdi-printer-3d-nozzle",
+    "mdi-led-strip-variant",
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shortcut {
+    pub name: String,
+    pub icon: String,
+    /// Commands for when the sensor is off and on. An empty one stands for the other.
+    pub inactive: String,
+    pub active: String,
+    /// Such as "output_pin light" or "led case white".
+    pub sensor: String,
+}
+
+impl Shortcut {
+    pub fn to_text(shortcuts: &[Self]) -> String {
+        serde_json::to_string(shortcuts).unwrap_or_default()
+    }
+
+    pub fn from_text(text: &str) -> Vec<Self> {
+        let mut shortcuts: Vec<Self> = serde_json::from_str(text).unwrap_or_default();
+        shortcuts.truncate(MAX_SHORTCUTS);
+        shortcuts
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.is_empty() || self.name.contains(['[', ']', '\n', '\r']) {
+            return Err(tr("enter_a_unique_shortcut_name").into());
+        }
+        let bad = |text: &String| text.starts_with('_') || text.contains(['\n', '\r']);
+        if self.inactive.is_empty() || bad(&self.inactive) || bad(&self.active) {
+            return Err(tr("enter_a_single_line_g_code_command").into());
+        }
+        Ok(())
+    }
+
+    /// What to run while the sensor is on or off.
+    pub fn script(&self, is_active: bool) -> &str {
+        if is_active && !self.active.is_empty() {
+            &self.active
+        } else {
+            &self.inactive
+        }
+    }
+
+    /// Whether the sensor's value counts as on.
+    pub fn is_active(&self, value: Option<f32>) -> bool {
+        let pin = self.sensor.starts_with("output_pin ") || self.sensor.starts_with("led ");
+        value.is_some_and(|value| value >= if pin { 0.5 } else { 0.2 })
+    }
+}
+
+/// How far the display is turned clockwise from landscape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "i32", into = "i32")]
+pub struct Rotation(u8);
+
+impl From<i32> for Rotation {
+    fn from(degrees: i32) -> Self {
+        Self::from_degrees(degrees)
+    }
+}
+
+impl From<Rotation> for i32 {
+    fn from(rotation: Rotation) -> Self {
+        rotation.degrees()
+    }
+}
+
+impl Rotation {
+    pub fn from_degrees(degrees: i32) -> Self {
+        Self((degrees.rem_euclid(360) / 90) as u8)
+    }
+
+    pub fn degrees(self) -> i32 {
+        i32::from(self.0) * 90
+    }
+
+    /// Quarter turns, from 0 to 3.
+    pub fn quarters(self) -> usize {
+        self.0.into()
+    }
+
+    /// The screen's width and height, from the panel's short and long side.
+    pub fn size(self, (short, long): (u32, u32)) -> (u32, u32) {
+        if self.0.is_multiple_of(2) {
+            (long, short)
+        } else {
+            (short, long)
+        }
+    }
+
+    /// Where a point of the upright panel is on the screen.
+    pub fn place(self, (x, y): (u32, u32), (short, long): (u32, u32)) -> (u32, u32) {
+        let (right, bottom) = (short - 1, long - 1);
+        let (x, y) = (x.min(right), y.min(bottom));
+        match self.0 {
+            0 => (y, right - x),
+            1 => (x, y),
+            2 => (bottom - y, x),
+            _ => (right - x, bottom - y),
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -22,8 +135,9 @@ pub struct Settings {
     pub brightness: u8,
     /// Minutes without a touch until the screen turns off; 0 keeps it on.
     pub sleep_minutes: u8,
+    pub rotation: Rotation,
     /// Macros on the dashboard's action bar.
-    pub shortcuts: Vec<String>,
+    pub shortcuts: Vec<Shortcut>,
 }
 
 impl Default for Settings {
@@ -35,6 +149,7 @@ impl Default for Settings {
             host: String::new(),
             brightness: 80,
             sleep_minutes: 0,
+            rotation: Rotation::default(),
             shortcuts: Vec::new(),
         }
     }
@@ -160,6 +275,52 @@ mod tests {
         ] {
             assert!(url(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn rotation() {
+        let panel = (320, 480);
+        let corner = |degrees| Rotation::from_degrees(degrees).place((0, 0), panel);
+        assert_eq!(
+            [0, 90, 180, 270].map(corner),
+            [(0, 319), (0, 0), (479, 0), (319, 479)]
+        );
+        for degrees in [0, 90, 180, 270] {
+            let rotation = Rotation::from_degrees(degrees);
+            assert_eq!(rotation.degrees(), degrees);
+            let (width, height) = rotation.size(panel);
+            let (x, y) = rotation.place((999, 999), panel);
+            assert!(x < width && y < height);
+        }
+        let text = serde_json::to_string(&Rotation::from_degrees(270)).unwrap();
+        assert_eq!(text, "270");
+        assert_eq!(
+            serde_json::from_str::<Rotation>("90").unwrap().size(panel),
+            (320, 480)
+        );
+    }
+
+    #[test]
+    fn shortcuts() {
+        let light = Shortcut {
+            name: "Light".into(),
+            icon: SHORTCUT_ICONS[0].into(),
+            inactive: "LIGHT_ON".into(),
+            active: "LIGHT_OFF".into(),
+            sensor: "output_pin light".into(),
+        };
+        let all = [light.clone()];
+        assert_eq!(Shortcut::from_text(&Shortcut::to_text(&all)), all);
+        // Saved by an earlier version.
+        assert!(Shortcut::from_text("LIGHT:1,CLEAN:0").is_empty());
+        assert_eq!(light.script(light.is_active(Some(1.0))), "LIGHT_OFF");
+        assert_eq!(light.script(light.is_active(Some(0.3))), "LIGHT_ON");
+        assert!(!light.is_active(None) && light.validate().is_ok());
+        let hidden = Shortcut {
+            inactive: "_X".into(),
+            ..light
+        };
+        assert!(hidden.validate().is_err());
     }
 
     #[test]

@@ -20,7 +20,7 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_PICTURE: usize = 512 * 1024;
 const MAX_HEAD: usize = 4 * 1024;
 const STACK_SIZE: usize = if cfg!(target_os = "espidf") {
-    14 * 1024
+    16 * 1024
 } else {
     1024 * 1024
 };
@@ -29,6 +29,8 @@ const STACK_SIZE: usize = if cfg!(target_os = "espidf") {
 /// picture never has to be in memory.
 pub struct Canvas {
     space: (u32, u32),
+    /// Fill the space and cut off what sticks out, instead of showing all.
+    cover: bool,
     turn: Turn,
     buffer: SharedPixelBuffer<Rgb8Pixel>,
     /// The source column and row for each one of the picture, before turning it.
@@ -51,6 +53,7 @@ impl Canvas {
     pub fn new(space: (u32, u32), turn: Turn) -> Self {
         Self {
             space,
+            cover: false,
             turn,
             buffer: SharedPixelBuffer::new(0, 0),
             columns: Vec::new(),
@@ -58,6 +61,12 @@ impl Canvas {
             origin: 0,
             steps: (0, 0),
         }
+    }
+
+    /// Fills the space, cutting off the picture's sides or top and bottom.
+    pub fn covering(mut self, cover: bool) -> Self {
+        self.cover = cover;
+        self
     }
 
     /// Returns how often the decoder may halve the size, at most three times. A bit too
@@ -70,20 +79,33 @@ impl Canvas {
         } else {
             self.space
         };
-        let (fit_x, fit_y) = if width * space_y >= height * space_x {
+        let wider = width * space_y >= height * space_x;
+        // The part of the picture that is shown.
+        let (seen_x, seen_y) = match (self.cover, wider) {
+            (false, _) => (width, height),
+            (true, true) => ((height * space_x / space_y).clamp(1, width), height),
+            (true, false) => (width, (width * space_y / space_x).clamp(1, height)),
+        };
+        let (fit_x, fit_y) = if self.cover {
+            (space_x.max(1), space_y.max(1))
+        } else if wider {
             (space_x, (height * space_x / width).max(1))
         } else {
             ((width * space_y / height).max(1), space_y)
         };
         let halvings = (0..=3)
             .rev()
-            .find(|shift| (width >> shift) * 4 >= fit_x * 3 && (height >> shift) * 4 >= fit_y * 3)
+            .find(|shift| (seen_x >> shift) * 4 >= fit_x * 3 && (seen_y >> shift) * 4 >= fit_y * 3)
             .unwrap_or(0);
-        let map = |fit: u32, size: u32| -> Vec<u16> {
-            (0..fit).map(|at| (at * size / fit) as u16).collect()
+        let map = |fit: u32, size: u32, seen: u32| -> Vec<u16> {
+            let (size, seen) = ((size >> halvings).max(1), (seen >> halvings).max(1));
+            let start = (size - seen.min(size)) / 2;
+            (0..fit)
+                .map(|at| (start + at * seen / fit) as u16)
+                .collect()
         };
-        self.columns = map(fit_x, width >> halvings);
-        self.rows = map(fit_y, height >> halvings);
+        self.columns = map(fit_x, width, seen_x);
+        self.rows = map(fit_y, height, seen_y);
 
         let (out_x, out_y) = if sideways {
             (fit_y, fit_x)
@@ -163,10 +185,10 @@ impl Canvas {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Source {
-    host: String,
-    port: u16,
-    path: String,
+pub(crate) struct Source {
+    pub host: String,
+    pub port: u16,
+    pub path: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -296,8 +318,11 @@ fn sources(url: &str, moonraker: &Endpoint) -> Vec<Source> {
         .collect()
 }
 
-/// Reads one picture into `picture`, also from the start of a stream.
-fn fetch(source: &Source, picture: &mut Vec<u8>) -> io::Result<()> {
+const JPEG: &[u8] = b"\xff\xd8\xff";
+
+/// Reads one picture into `picture`, also from the start of a stream. It has to start with
+/// one of `starts`.
+pub(crate) fn fetch(source: &Source, starts: &[&[u8]], picture: &mut Vec<u8>) -> io::Result<()> {
     let invalid = |text: &str| io::Error::new(io::ErrorKind::InvalidData, text.to_owned());
     let address = (source.host.as_str(), source.port)
         .to_socket_addrs()?
@@ -324,7 +349,7 @@ fn fetch(source: &Source, picture: &mut Vec<u8>) -> io::Result<()> {
         picture.extend_from_slice(&part[..read]);
         if !started {
             // Everything in front is headers, of the answer and a stream's first part.
-            let Some(start) = find(picture, &[0xff, 0xd8, 0xff]) else {
+            let Some(start) = starts.iter().find_map(|start| find(picture, start)) else {
                 if picture.len() > MAX_HEAD {
                     return Err(invalid("not a picture"));
                 }
@@ -411,6 +436,7 @@ impl Feed {
         host: &str,
         index: usize,
         space: (u32, u32),
+        cover: bool,
         interval: Duration,
     ) -> Result<Self, String> {
         let endpoint = Endpoint::parse(host)?;
@@ -423,7 +449,7 @@ impl Feed {
             .stack_size(STACK_SIZE)
             .spawn({
                 let inner = inner.clone();
-                move || inner.run(&endpoint, index, space, interval)
+                move || inner.run(&endpoint, index, space, cover, interval)
             })
             .map_err(|error| error.to_string())?;
         Ok(Self(inner))
@@ -454,7 +480,14 @@ impl Inner {
         }
     }
 
-    fn run(&self, endpoint: &Endpoint, index: usize, space: (u32, u32), interval: Duration) {
+    fn run(
+        &self,
+        endpoint: &Endpoint,
+        index: usize,
+        space: (u32, u32),
+        cover: bool,
+        interval: Duration,
+    ) {
         let mut picture = Vec::new();
         while !self.stopped() {
             let list = (endpoint.host.as_str(), endpoint.port)
@@ -480,23 +513,30 @@ impl Inner {
                 output.name.clone_from(&camera.name);
                 output.count = cameras.len();
             }
-            self.show(camera, space, interval, &mut picture);
+            self.show(camera, space, cover, interval, &mut picture);
         }
     }
 
     /// Returns when the camera stops answering.
-    fn show(&self, camera: &Camera, space: (u32, u32), interval: Duration, picture: &mut Vec<u8>) {
+    fn show(
+        &self,
+        camera: &Camera,
+        space: (u32, u32),
+        cover: bool,
+        interval: Duration,
+        picture: &mut Vec<u8>,
+    ) {
         let mut source = None;
         let mut since = Instant::now();
         let mut count = 0;
         while !self.stopped() {
             let started = Instant::now();
             let result = match source {
-                Some(source) => fetch(source, picture),
+                Some(source) => fetch(source, &[JPEG], picture),
                 None => {
                     let mut result = Err(io::ErrorKind::NotFound.into());
                     for candidate in &camera.sources {
-                        result = fetch(candidate, picture);
+                        result = fetch(candidate, &[JPEG], picture);
                         match &result {
                             Ok(()) => {
                                 source = Some(candidate);
@@ -521,7 +561,7 @@ impl Inner {
                 });
             }
             let fetched = started.elapsed();
-            let mut canvas = Canvas::new(space, camera.turn);
+            let mut canvas = Canvas::new(space, camera.turn).covering(cover);
             if let Err(error) = jpeg::decode(picture, &mut canvas) {
                 log::warn!("camera picture: {error}");
                 return self.fail("camera_format");
@@ -536,11 +576,12 @@ impl Inner {
                 if elapsed >= Duration::from_secs(5) {
                     output.per_second = count as f32 / elapsed.as_secs_f32();
                     log::info!(
-                        "camera: {:.1} pictures/s; last {} KB, fetched in {} ms, decoded in {} ms",
+                        "camera: {:.1} pictures/s; last {} KB, fetched in {} ms, decoded in {} ms; stack {}",
                         output.per_second,
                         picture.len() / 1024,
                         fetched.as_millis(),
-                        decoded.as_millis()
+                        decoded.as_millis(),
+                        crate::stack_left()
                     );
                     count = 0;
                     since = Instant::now();
@@ -626,7 +667,7 @@ mod tests {
                 path: "/".into(),
             };
             let mut picture = Vec::new();
-            fetch(&source, &mut picture).unwrap();
+            fetch(&source, &[JPEG], &mut picture).unwrap();
             assert_eq!(picture, jpeg);
             server.join().unwrap();
         }
@@ -634,7 +675,10 @@ mod tests {
 
     /// Draws a picture with a red top left quarter in blocks of 8.
     fn draw(space: (u32, u32), turn: Turn) -> (u32, u32, Vec<bool>) {
-        let mut canvas = Canvas::new(space, turn);
+        draw_with(Canvas::new(space, turn))
+    }
+
+    fn draw_with(mut canvas: Canvas) -> (u32, u32, Vec<bool>) {
         let shift = canvas.begin(64, 32);
         let (width, height) = (64 >> shift, 32 >> shift);
         for top in (0..height).step_by(8) {
@@ -676,5 +720,10 @@ mod tests {
         assert_eq!(draw((24, 24), turn(2, false, false)), (24, 12, corner(3)));
         assert_eq!(draw((20, 40), turn(3, false, false)), (20, 40, corner(2)));
         assert_eq!(draw((128, 128), turn(0, false, false)).0, 128);
+        // Filling an upright space shows the middle of a wide picture.
+        let upright = Canvas::new((20, 40), turn(0, false, false)).covering(true);
+        assert_eq!(draw_with(upright), (20, 40, corner(0)));
+        let flat = Canvas::new((60, 10), turn(0, false, false)).covering(true);
+        assert_eq!(draw_with(flat), (60, 10, corner(0)));
     }
 }

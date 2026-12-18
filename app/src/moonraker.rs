@@ -2,7 +2,7 @@ use crate::{
     locale::{tr, tr_with},
     printer::{Printer, Update, subscription},
     settings::Endpoint,
-    state::{Link, Request, Shared},
+    state::{Link, Request, Save, Shared},
 };
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::value::RawValue;
@@ -28,7 +28,7 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(20);
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 /// Internal RAM is scarce on the device; desktop debug builds need far more stack.
 const STACK_SIZE: usize = if cfg!(target_os = "espidf") {
-    24 * 1024
+    16 * 1024
 } else {
     1024 * 1024
 };
@@ -70,9 +70,15 @@ fn run(endpoint: &Endpoint, shared: &Shared, stop: &AtomicBool) {
         log::warn!("Moonraker: {error}; retrying");
         {
             let mut state = shared.lock();
-            state.link = Link::Failed(error);
-            state.printer = Printer::default();
-            state.busy_lane = None;
+            let (link, printer) = state.live();
+            *link = Link::Failed(error);
+            *printer = Printer::default();
+            if !state.is_simulating() {
+                state.busy_lanes.clear();
+            }
+            if state.save == Save::Running && !state.is_simulating() {
+                state.save = Save::Failed(tr("e_lost").into());
+            }
         }
         let retry = Instant::now() + RETRY_DELAY;
         while Instant::now() < retry && !stop.load(Ordering::Relaxed) {
@@ -163,11 +169,23 @@ struct ObjectList {
     objects: Vec<String>,
 }
 
-/// Sends the user's requests and remembers which lanes they move.
+/// Quotes a G-code parameter where needed.
+fn argument(value: &str) -> String {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"_-#.".contains(&byte);
+    if value.bytes().all(plain) {
+        value.to_owned()
+    } else {
+        serde_json::to_string(value).unwrap_or_default()
+    }
+}
+
+/// Sends the user's requests and remembers those with a visible result.
 #[derive(Default)]
 struct Requests {
     sent: u64,
     lanes: Vec<(u64, String)>,
+    /// The last save, and the text to show if it fails instead of Klipper's.
+    save: Option<(u64, Option<&'static str>)>,
 }
 
 impl Requests {
@@ -185,15 +203,20 @@ impl Requests {
             )
         };
         let mut lane = None;
-        let mut lane_script = |command: &str, name: String| {
-            let line = format!("{command} LANE={name}");
-            lane = Some(name);
+        let mut save = None;
+        let mut lane_script = |command: &str, kind, name: String| {
+            let line = format!("{command} LANE={}", argument(&name));
+            lane = Some((name, kind));
             script(line)
         };
         let (method, params) = match request {
             Request::Pause => ("printer.print.pause", "{}".into()),
             Request::Resume => ("printer.print.resume", "{}".into()),
             Request::Cancel => ("printer.print.cancel", "{}".into()),
+            Request::StartPrint(file) => (
+                "printer.print.start",
+                serde_json::json!({ "filename": file }).to_string(),
+            ),
             Request::RestartFirmware => ("printer.firmware_restart", "{}".into()),
             Request::Heat { heater, target } => script(format!(
                 "SET_HEATER_TEMPERATURE HEATER={heater} TARGET={target}"
@@ -213,22 +236,71 @@ impl Requests {
                 f64::from(thousandths) / 1000.0
             )),
             Request::Acceleration(value) => script(format!("SET_VELOCITY_LIMIT ACCEL={value}")),
-            Request::LoadLane(name) => lane_script("TOOL_LOAD", name),
-            Request::UnloadLane(name) => lane_script("TOOL_UNLOAD", name),
-            Request::EjectLane(name) => lane_script("LANE_UNLOAD", name),
+            Request::LoadLane(name) => lane_script("TOOL_LOAD", "load", name),
+            Request::UnloadLane(name) => lane_script("TOOL_UNLOAD", "unload", name),
+            Request::EjectLane(name) => lane_script("LANE_UNLOAD", "eject", name),
+            Request::EditLane {
+                lane,
+                material,
+                color,
+                weight,
+            } => {
+                save = Some(None);
+                let lane = argument(&lane);
+                let mut lines = Vec::new();
+                if !material.is_empty() {
+                    let material = argument(&material);
+                    lines.push(format!("SET_MATERIAL LANE={lane} MATERIAL={material}"));
+                }
+                lines.push(format!("SET_COLOR LANE={lane} COLOR={color:06X}"));
+                if let Some(weight) = weight {
+                    lines.push(format!("SET_WEIGHT LANE={lane} WEIGHT={weight}"));
+                }
+                script(lines.join("\n"))
+            }
+            Request::MapLane(lane, tool) => script(format!(
+                "SET_MAP LANE={} MAP={}",
+                argument(&lane),
+                argument(&tool)
+            )),
+            Request::SetRunout(lane, runout) => {
+                save = Some(Some(tr("afc_spool_error")));
+                script(format!(
+                    "SET_RUNOUT LANE={} RUNOUT={}",
+                    argument(&lane),
+                    argument(&runout)
+                ))
+            }
         };
         let id = FIRST_REQUEST + self.sent;
         self.sent += 1;
-        if let Some(lane) = lane {
-            shared.lock().busy_lane = Some(lane.clone());
+        if let Some((lane, kind)) = lane {
+            shared.lock().busy_lanes.push((lane.clone(), kind));
             self.lanes.push((id, lane));
+        }
+        if let Some(text) = save {
+            self.save = Some((id, text));
         }
         call(socket, id, method, &params)
     }
 
-    fn finished(&mut self, shared: &Shared, id: u64) {
-        self.lanes.retain(|(sent, _)| *sent != id);
-        shared.lock().busy_lane = self.lanes.last().map(|(_, lane)| lane.clone());
+    /// Takes the answer to a request. Returns whether an error still has to be shown.
+    fn finished(&mut self, shared: &Shared, id: u64, error: Option<&str>) -> bool {
+        if let Some(index) = self.lanes.iter().position(|(sent, _)| *sent == id) {
+            let (_, lane) = self.lanes.remove(index);
+            let mut state = shared.lock();
+            if let Some(index) = state.busy_lanes.iter().position(|(name, _)| *name == lane) {
+                state.busy_lanes.remove(index);
+            }
+        }
+        let Some((_, text)) = self.save.take_if(|(sent, _)| *sent == id) else {
+            return error.is_some();
+        };
+        shared.lock().save = match error {
+            Some(error) => Save::Failed(text.map_or_else(|| readable(error), Into::into)),
+            None => Save::Done,
+        };
+        false
     }
 }
 
@@ -256,6 +328,7 @@ fn session(
     shared.take_requests();
     let mut last_received = Instant::now();
     let mut last_ping = Instant::now();
+    let mut stack = usize::MAX;
     while !stop.load(Ordering::Relaxed) {
         for request in shared.take_requests() {
             requests.send(&mut socket, shared, request)?;
@@ -283,12 +356,18 @@ fn session(
         }
         if now.duration_since(last_ping) >= PING_INTERVAL {
             last_ping = now;
+            let left = crate::stack_left();
+            if left < stack {
+                stack = left;
+                log::info!("Moonraker client: stack {left}");
+            }
             send(&mut socket, Message::Ping(vec![1].into()))?;
             // Klipper may come up without a notification reaching us.
             let waiting = {
-                let state = shared.lock();
-                state.link == Link::Connected
-                    && matches!(state.printer.klippy.as_str(), "startup" | "disconnected")
+                let mut state = shared.lock();
+                let (link, printer) = state.live();
+                *link == Link::Connected
+                    && matches!(printer.klippy.as_str(), "startup" | "disconnected")
             };
             if waiting {
                 call(&mut socket, SERVER_INFO, "server.info", "{}")?;
@@ -315,16 +394,17 @@ fn handle(
         return Ok(());
     };
     let request = incoming.id.filter(|id| *id >= FIRST_REQUEST);
-    if let Some(id) = request {
-        requests.finished(shared, id);
-    }
+    let show_error = request.is_some_and(|id| {
+        let error = incoming.error.as_ref();
+        requests.finished(shared, id, error.map(|error| error.message.as_str()))
+    });
     if let Some(error) = incoming.error {
         return if error.code == 401 || error.message.eq_ignore_ascii_case("unauthorized") {
             Err(tr("refused").into())
         } else {
             // Such as subscribing while Klipper restarts; the next check tries again.
             log::warn!("Moonraker request failed: {}", error.message);
-            if request.is_some() {
+            if show_error {
                 shared.lock().notice = Some(readable(&error.message));
             }
             Ok(())
@@ -336,11 +416,12 @@ fn handle(
             let connected = info.klippy_state != "disconnected";
             {
                 let mut state = shared.lock();
-                if state.link != Link::Connected {
+                let (link, printer) = state.live();
+                if *link != Link::Connected {
                     log::info!("connected to Moonraker, Klipper is {}", info.klippy_state);
                 }
-                state.link = Link::Connected;
-                state.printer.klippy = info.klippy_state;
+                *link = Link::Connected;
+                printer.klippy = info.klippy_state;
             }
             if connected {
                 call(socket, LIST_OBJECTS, "printer.objects.list", "{}")?;
@@ -348,7 +429,7 @@ fn handle(
         }
         (Some(LIST_OBJECTS), _) => {
             let list: ObjectList = parse(incoming.result)?;
-            shared.lock().printer.set_objects(&list.objects);
+            shared.lock().live().1.set_objects(&list.objects);
             call(
                 socket,
                 SUBSCRIBE,
@@ -358,11 +439,11 @@ fn handle(
         }
         (Some(SUBSCRIBE), _) => {
             let subscription: Subscription = parse(incoming.result)?;
-            shared.lock().printer.apply(&subscription.status);
+            shared.lock().live().1.apply(&subscription.status);
         }
         (None, Some("notify_status_update")) => {
             let (update, _): (Update, IgnoredAny) = parse(incoming.params)?;
-            shared.lock().printer.apply(&update);
+            shared.lock().live().1.apply(&update);
         }
         (None, Some("notify_klippy_ready")) => call(socket, SERVER_INFO, "server.info", "{}")?,
         (None, Some(method @ ("notify_klippy_disconnected" | "notify_klippy_shutdown"))) => {
@@ -371,7 +452,7 @@ fn handle(
             } else {
                 "disconnected"
             };
-            shared.lock().printer = Printer {
+            *shared.lock().live().1 = Printer {
                 klippy: klippy.into(),
                 ..Default::default()
             };
@@ -455,6 +536,15 @@ mod tests {
                             r#"{{"id":{id},"error":{{"code":400,"message":"{{'error': 'WebRequestError', 'message': 'Must home axis first'}}"}}}}"#
                         )))
                         .unwrap();
+                    let request = expect(&mut socket, "printer.gcode.script");
+                    assert_eq!(
+                        request["params"]["script"],
+                        "SET_MATERIAL LANE=lane1 MATERIAL=\"PA CF\"\nSET_COLOR LANE=lane1 COLOR=00FF80\nSET_WEIGHT LANE=lane1 WEIGHT=750"
+                    );
+                    let id = &request["id"];
+                    socket
+                        .send(Message::text(format!(r#"{{"id":{id},"result":"ok"}}"#)))
+                        .unwrap();
                     // Stay open until the client goes away.
                     while socket.read().is_ok() {}
                 }
@@ -482,8 +572,15 @@ mod tests {
         {
             let state = shared.lock();
             assert_eq!(state.notice.as_deref(), Some("Must home axis first"));
-            assert_eq!(state.busy_lane, None);
+            assert!(state.busy_lanes.is_empty());
         }
+        shared.request(Request::EditLane {
+            lane: "lane1".into(),
+            material: "PA CF".into(),
+            color: 0x00ff80,
+            weight: Some(750),
+        });
+        wait(&shared, |state| state.save == Save::Done);
         drop(client);
         server.join().unwrap();
     }

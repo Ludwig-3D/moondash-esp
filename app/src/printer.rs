@@ -4,6 +4,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json, value::RawValue};
 use std::collections::{BTreeMap, HashMap};
 
+const LED_CHANNELS: [&str; 4] = ["red", "green", "blue", "white"];
 /// AFC names its lanes after the stepper, or just "lane" for units without one.
 const LANE_PREFIXES: [&str; 2] = ["AFC_stepper ", "AFC_lane "];
 
@@ -41,6 +42,10 @@ pub struct Printer {
     pub afc: Option<Afc>,
     /// Names of the macros meant for users.
     pub macros: Vec<String>,
+    /// What can tell whether a shortcut is on, such as "output_pin light".
+    pub sensors: Vec<String>,
+    /// Values of those that aren't fans.
+    pub pins: BTreeMap<String, f32>,
 }
 
 impl Default for Printer {
@@ -66,6 +71,8 @@ impl Default for Printer {
             flow: 1.0,
             afc: None,
             macros: Vec::new(),
+            sensors: Vec::new(),
+            pins: BTreeMap::new(),
         }
     }
 }
@@ -89,8 +96,11 @@ pub struct Lane {
     pub material: String,
     pub color: Option<u32>,
     pub weight: Option<f32>,
-    /// The tool it stands in for, such as "T0".
+    /// The tools it stands in for, such as "T0", separated by commas. AFC 1.3 sends a
+    /// list, as a lane can stand in for several tools; older versions one name.
     pub map: String,
+    runout_lane: String,
+    runout: String,
     status: String,
     load: bool,
     prep: bool,
@@ -101,6 +111,22 @@ pub struct Lane {
 impl Lane {
     pub fn has_filament(&self) -> bool {
         self.load || self.prep || self.hub || self.tool
+    }
+
+    /// Whether it stands in for the tool, such as "T0".
+    pub fn maps(&self, tool: &str) -> bool {
+        self.map
+            .split(',')
+            .any(|mapped| mapped.trim().eq_ignore_ascii_case(tool))
+    }
+
+    /// The lane that takes over when this one runs out.
+    pub fn runout(&self) -> Option<&str> {
+        [&self.runout_lane, &self.runout]
+            .into_iter()
+            .find(|lane| !lane.is_empty())
+            .filter(|lane| !lane.eq_ignore_ascii_case("none"))
+            .map(String::as_str)
     }
 
     fn apply(&mut self, update: &Map<String, Value>) {
@@ -117,7 +143,17 @@ impl Lane {
                         .or_else(|| value.as_str()?.trim().parse().ok())
                         .map(|weight| weight as f32);
                 }
-                "map" => self.map = text(),
+                "map" => {
+                    self.map = match value.as_array() {
+                        Some(tools) => {
+                            let tools: Vec<_> = tools.iter().filter_map(Value::as_str).collect();
+                            tools.join(",")
+                        }
+                        None => text(),
+                    }
+                }
+                "runout_lane" => self.runout_lane = text(),
+                "runout" => self.runout = text(),
                 "status" => self.status = text(),
                 "load" => self.load = flag,
                 "prep" => self.prep = flag,
@@ -285,12 +321,16 @@ pub fn subscription(objects: &[String]) -> String {
                 }
             }
             name if is_fan(name) => &["speed"],
+            name if name.starts_with("output_pin ") => &["value"],
+            name if name.starts_with("led ") => &["color_data"],
             name if lane_name(name).is_some() => &[
                 "unit",
                 "material",
                 "color",
                 "weight",
                 "map",
+                "runout_lane",
+                "runout",
                 "status",
                 "load",
                 "prep",
@@ -364,6 +404,16 @@ struct Fan {
 }
 
 #[derive(Deserialize)]
+struct Pin {
+    value: Option<f32>,
+}
+
+#[derive(Deserialize)]
+struct Led {
+    color_data: Option<Vec<Vec<f32>>>,
+}
+
+#[derive(Deserialize)]
 struct GcodeMove {
     speed_factor: Option<f32>,
     extrude_factor: Option<f32>,
@@ -405,10 +455,31 @@ impl Printer {
             .map(str::to_owned)
             .collect();
         self.macros.sort();
+        self.pins.clear();
+        self.sensors.clear();
+        for object in objects {
+            match object.split_once(' ') {
+                Some((_, name)) if name.starts_with('_') => {}
+                Some(("output_pin" | "fan_generic" | "temperature_fan", _)) => {
+                    self.sensors.push(object.clone());
+                }
+                Some(("led", _)) => self
+                    .sensors
+                    .extend(LED_CHANNELS.map(|channel| format!("{object} {channel}"))),
+                _ => {}
+            }
+        }
+        self.sensors
+            .sort_by_key(|sensor| sensor.to_ascii_lowercase());
         self.afc = objects
             .iter()
             .any(|object| object == "AFC")
             .then(Afc::default);
+    }
+
+    /// The current value of one of the `sensors`.
+    pub fn sensor(&self, name: &str) -> Option<f32> {
+        self.pins.get(name).or_else(|| self.fans.get(name)).copied()
     }
 
     pub fn is_printing(&self) -> bool {
@@ -466,6 +537,20 @@ impl Printer {
                 name if self.chamber_object.as_deref() == Some(name) => {
                     read(object, value, |heater| self.chamber.apply(heater));
                 }
+                name if name.starts_with("output_pin ") => read(object, value, |pin: Pin| {
+                    if let Some(value) = pin.value {
+                        self.pins.insert(object.clone(), value);
+                    }
+                }),
+                name if name.starts_with("led ") => read(object, value, |led: Led| {
+                    // All lights of one strip can differ; the first one counts.
+                    for (channel, value) in LED_CHANNELS
+                        .iter()
+                        .zip(led.color_data.iter().flatten().next().into_iter().flatten())
+                    {
+                        self.pins.insert(format!("{object} {channel}"), *value);
+                    }
+                }),
                 name if name.starts_with("AFC") => read(object, value, |update| {
                     self.afc.get_or_insert_default().apply(name, &update);
                 }),
@@ -529,6 +614,19 @@ mod tests {
     }
 
     #[test]
+    fn follows_shortcut_sensors() {
+        let mut printer = Printer::default();
+        printer.set_objects(&objects(&["led case", "output_pin light", "output_pin _x"]));
+        assert_eq!(printer.sensors.len(), 5);
+        let text =
+            r#"{"output_pin light":{"value":1.0},"led case":{"color_data":[[0.0,0.0,0.0,0.7]]}}"#;
+        printer.apply(&serde_json::from_str(text).unwrap());
+        assert_eq!(printer.sensor("output_pin light"), Some(1.0));
+        assert_eq!(printer.sensor("led case white"), Some(0.7));
+        assert_eq!(printer.sensor("fan_generic none"), None);
+    }
+
+    #[test]
     fn merges_filament_lanes() {
         let mut printer = Printer::default();
         printer.set_objects(&objects(&[
@@ -542,8 +640,8 @@ mod tests {
             r##"{"AFC":{"units":["Box_Turtle Turtle_1"],"lanes":["lane1","lane2"],"current_load":null},
             "AFC_BoxTurtle Turtle_1":{"lanes":["lane2","lane1"]},
             "AFC_extruder extruder":{"lane_loaded":""},
-            "AFC_stepper lane1":{"load":true,"prep":true,"material":"PETG","color":"#FF8000","weight":812.4,"map":"T0"},
-            "AFC_stepper lane2":{"load":false,"prep":false,"material":null,"color":"","weight":0,"map":"T1"}}"##,
+            "AFC_stepper lane1":{"load":true,"prep":true,"material":"PETG","color":"#FF8000","weight":812.4,"map":"T0","runout_lane":"lane2"},
+            "AFC_stepper lane2":{"load":false,"prep":false,"material":null,"color":"","weight":0,"map":["T1","T3"]}}"##,
         );
         apply(r#"{"AFC_extruder extruder":{"lane_loaded":"lane1"},"extruder":"broken"}"#);
         apply(r##"{"AFC_stepper lane1":{"weight":800,"color":"#FF8000FF"}}"##);
@@ -554,7 +652,12 @@ mod tests {
             (lane.color, lane.weight, lane.material.as_str()),
             (Some(0xff8000), Some(800.0), "PETG")
         );
+        assert_eq!(lane.runout(), Some("lane2"));
         assert!(lane.has_filament() && afc.is_loaded("lane1"));
         assert!(!afc.lane("lane2").unwrap().has_filament() && !afc.is_loaded("lane2"));
+        // AFC 1.3 sends a list of tools.
+        assert!(lane.maps("t0") && !lane.maps("T1"));
+        let both = afc.lane("lane2").unwrap();
+        assert!(both.maps("T1") && both.maps("T3") && both.map == "T1,T3");
     }
 }

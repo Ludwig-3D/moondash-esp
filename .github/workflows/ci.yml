@@ -1,0 +1,78 @@
+# Checks every commit: the shared code and the simulator on Linux, and the firmware of
+# each board, whose image is kept as an artifact.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libfontconfig1-dev libudev-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
+
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - board: wt32-sc01-plus
+            chip: esp32s3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: esp-rs/xtensa-toolchain@v1.6
+        with:
+          default: true
+          buildtargets: ${{ matrix.chip }}
+          ldproxy: true
+
+      - name: Install espflash
+        run: |
+          sudo apt-get update && sudo apt-get install -y libudev-dev
+          cargo install --locked espflash
+
+      - uses: actions/cache@v4
+        with:
+          path: firmware/.embuild
+          key: esp-idf-${{ matrix.board }}-${{ hashFiles('firmware/sdkconfig.defaults', 'firmware/boards/**', 'firmware/Cargo.lock') }}
+
+      - name: Format
+        working-directory: firmware
+        run: cargo fmt --check
+
+      - name: Build
+        working-directory: firmware
+        run: |
+          cargo build --release
+          espflash save-image --chip ${{ matrix.chip }} --flash-size 16mb \
+            --partition-table boards/${{ matrix.board }}/partitions.csv \
+            target/xtensa-${{ matrix.chip }}-espidf/release/moondash-esp \
+            ../moondash-esp-${{ matrix.board }}.bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moondash-esp-${{ matrix.board }}
+          path: moondash-esp-${{ matrix.board }}.bin

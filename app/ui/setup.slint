@@ -20,6 +20,7 @@ component Step inherits HorizontalLayout {
     in property <string> name;
     in property <bool> active;
     in property <bool> done;
+    in property <bool> short;
     horizontal-stretch: 0;
     spacing: 8px;
     VerticalLayout {
@@ -33,7 +34,7 @@ component Step inherits HorizontalLayout {
             if !root.done || root.active: Label { text: root.number; horizontal-alignment: center; font-weight: 600; }
         }
     }
-    Label {
+    if !root.short || root.active: Label {
         text: root.name;
         font-size: 16px;
         font-weight: 600;
@@ -72,12 +73,20 @@ export component SetupPage inherits Rectangle {
     callback use-printer(string, bool);
     callback dismiss-task;
     callback close;
+    callback open-shortcuts;
     pure callback without-last(string) -> string;
 
+    private property <bool> narrow: root.width < 400px;
     private property <string> ssid;
     private property <string> password;
     private property <string> chosen-host;
     private property <bool> busy: root.step == 2 ? root.scanning : root.searching;
+
+    function enter-hidden() {
+        root.ssid = "";
+        root.password = "";
+        root.editing = "ssid";
+    }
 
     background: Palette.background;
 
@@ -88,9 +97,9 @@ export component SetupPage inherits Rectangle {
         HorizontalLayout {
             height: 40px;
             spacing: 10px;
-            if root.guided: Step { number: "1"; name: I18n.text("language"); active: root.step == 1; done: root.step > 1; }
-            if root.guided: Step { number: "2"; name: I18n.text("wifi"); active: root.step == 2; done: root.wifi-name != ""; }
-            if root.guided: Step { number: "3"; name: I18n.text("printer"); active: root.step == 3; done: root.step > 3; }
+            if root.guided: Step { number: "1"; name: I18n.text("language"); active: root.step == 1; short: root.narrow; done: root.step > 1; }
+            if root.guided: Step { number: "2"; name: I18n.text("wifi"); active: root.step == 2; short: root.narrow; done: root.wifi-name != ""; }
+            if root.guided: Step { number: "3"; name: I18n.text("printer"); active: root.step == 3; short: root.narrow; done: root.step > 3; }
             if !root.guided: Tile { width: 48px; icon: Icons.back; clicked => { root.close(); } }
             if !root.guided: Label {
                 text: root.step == 1 ? I18n.text("language") : root.step == 2 ? I18n.text("wifi") : I18n.text("printer");
@@ -102,12 +111,13 @@ export component SetupPage inherits Rectangle {
         }
 
         if root.guided && (root.step == 1 || root.step == 4): VerticalLayout {
-            height: 50px;
+            height: root.narrow ? 74px : 50px;
             Label { text: root.step == 1 ? I18n.text("welcome") : I18n.text("all_set"); font-size: 20px; font-weight: 600; }
-            Label { text: root.step == 1 ? I18n.text("welcome_detail") : I18n.text("all_set_detail"); color: Palette.muted; }
+            Label { text: root.step == 1 ? I18n.text("welcome_detail") : I18n.text("all_set_detail"); color: Palette.muted; wrap: word-wrap; }
         }
         if root.step < 4: Label {
-            height: 20px;
+            height: root.narrow ? 40px : 20px;
+            wrap: word-wrap;
             color: root.step == 2 && root.scan-error != "" ? Palette.error : Palette.muted;
             text: root.step == 1 ? I18n.text("choose_language")
                 : root.step == 2
@@ -165,10 +175,13 @@ export component SetupPage inherits Rectangle {
             }
         }
 
+        if root.narrow && root.guided && root.step == 2: Tile { height: 46px; label: I18n.text("hidden_network"); clicked => { root.enter-hidden(); } }
+        if root.narrow && root.step == 4: Tile { height: 46px; label: I18n.text("shortcuts_setup"); clicked => { root.open-shortcuts(); } }
         if root.step == 4: HorizontalLayout {
             height: 46px;
-            alignment: end;
-            Tile { width: 150px; label: I18n.text("start"); fill: Palette.accent; clicked => { root.close(); } }
+            spacing: 10px;
+            if !root.narrow: Tile { label: I18n.text("shortcuts_setup"); horizontal-stretch: 1; clicked => { root.open-shortcuts(); } }
+            Tile { preferred-width: 150px; horizontal-stretch: root.narrow ? 1 : 0; label: I18n.text("start"); fill: Palette.accent; clicked => { root.close(); } }
         }
         if root.step == 1 && root.guided: HorizontalLayout {
             height: 46px;
@@ -183,13 +196,13 @@ export component SetupPage inherits Rectangle {
             height: 46px;
             spacing: 10px;
             if root.guided: Tile { width: 100px; label: I18n.text("back"); clicked => { root.go(1); } }
-            Tile {
+            if !root.narrow || !root.guided: Tile {
                 label: I18n.text("hidden_network");
                 horizontal-stretch: 1;
-                clicked => { root.ssid = ""; root.password = ""; root.editing = "ssid"; }
+                clicked => { root.enter-hidden(); }
             }
             if root.guided: Tile {
-                width: 110px; label: I18n.text("next"); fill: Palette.accent;
+                preferred-width: 110px; horizontal-stretch: root.narrow ? 1 : 0; label: I18n.text("next"); fill: Palette.accent;
                 enabled: root.wifi-name != "";
                 clicked => { root.go(3); }
             }
@@ -246,16 +259,18 @@ export component SetupPage inherits Rectangle {
         HorizontalLayout {
             height: 46px;
             spacing: 10px;
-            Tile { label: I18n.text("cancel"); horizontal-stretch: 1; clicked => { root.dismiss-task(); } }
+            Tile { label: I18n.text("cancel"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.dismiss-task(); } }
             if root.step == 3: Tile {
                 label: I18n.text("use_anyway");
                 horizontal-stretch: 1;
+                preferred-width: 0px;
                 clicked => { root.use-printer(root.chosen-host, true); }
             }
             Tile {
                 label: root.step == 2 ? I18n.text("try_again") : I18n.text("edit");
                 fill: Palette.accent;
                 horizontal-stretch: 1;
+                preferred-width: 0px;
                 clicked => {
                     root.dismiss-task();
                     if root.step == 2 { root.editing = "password"; }

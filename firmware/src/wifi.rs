@@ -7,7 +7,7 @@ use esp_idf_svc::{
     sys::{self, EspError},
     wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi, WifiEvent},
 };
-use moondash_sc01_app::{
+use moondash_esp_app::{
     controller::WifiDriver,
     locale::{tr, tr_with},
     state::Network,
@@ -48,6 +48,10 @@ impl Wifi {
         let mut driver = EspWifi::new(modem, events, Some(partition))?;
         driver.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
         driver.start()?;
+        // Saving power turns the radio off and on all the time. The driver needs memory for
+        // that each time and aborts without it, and the display isn't on a battery.
+        // SAFETY: the driver has been started.
+        sys::esp!(unsafe { sys::esp_wifi_set_ps(sys::wifi_ps_type_t_WIFI_PS_NONE) })?;
         Ok(Self {
             driver,
             reason,

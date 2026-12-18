@@ -1,131 +1,10 @@
-import { Dialog, Icons, Label, ListRow, Mdi, Palette, Tile } from "widgets.slint";
+import { BigIcon, Dialog, Icons, Label, ListRow, Mdi, Palette, Pictures, Tile } from "widgets.slint";
 import { I18n } from "i18n.slint";
-
-export struct LaneRow {
-    name: string,
-    material: string,
-    weight: string,
-    map: string,
-    color: color,
-    // Readable on the color.
-    ink: color,
-    loaded: bool,
-    has-filament: bool,
-    busy: bool,
-    // What's left on the spool, from 0 to 1; negative if unknown.
-    fill: float,
-}
-
-export struct UnitRow {
-    name: string,
-    lanes: [LaneRow],
-}
-
-export struct MacroRow {
-    name: string,
-    chosen: bool,
-}
-
-// A value on the Tune page and how its dialog changes it.
-export struct TuneRow {
-    key: string,
-    icon: string,
-    name: string,
-    value: string,
-    active: bool,
-    adjustable: bool,
-    current: int,
-    lowest: int,
-    highest: int,
-    small-step: int,
-    large-step: int,
-    // The dialog's whole numbers are this many times the real value.
-    scale: int,
-    unit: string,
-    presets: [int],
-}
-
-// What the pages show and what they ask for.
-export global Dash {
-    in property <string> title;
-    in property <string> detail;
-    in property <bool> problem;
-    in property <bool> online;
-    in property <bool> print-active;
-    in property <bool> printing;
-    in property <bool> can-restart-firmware;
-    in property <float> progress;
-    in property <string> progress-text;
-    in property <string> elapsed;
-    in property <string> remaining;
-    in property <string> layer;
-    in property <string> nozzle: "-";
-    in property <string> nozzle-target;
-    in property <int> nozzle-set;
-    in property <string> bed: "-";
-    in property <string> bed-target;
-    in property <int> bed-set;
-    in property <bool> has-chamber;
-    in property <string> chamber;
-    in property <string> fan;
-    in property <string> speed;
-    in property <int> speed-set: 100;
-    // Klipper accepts commands.
-    in property <bool> ready;
-    in property <[string]> shortcuts;
-    in property <[TuneRow]> tune;
-    in property <[MacroRow]> macros;
-    in property <string> shortcuts-hint;
-    in property <string> flow;
-    in property <bool> has-afc;
-    in property <[UnitRow]> units;
-    in property <[LaneRow]> lanes;
-    in property <bool> lane-busy;
-    in property <string> notice;
-
-    in property <image> camera-picture;
-    in property <string> camera-problem;
-    in property <string> camera-name;
-    in property <int> camera-count;
-    in property <string> camera-rate;
-    // The screen is off, so there's no use in running the camera.
-    in-out property <bool> asleep;
-
-    in property <int> brightness: 80;
-    in property <int> sleep-minutes;
-    in property <string> version;
-
-    callback pause;
-    callback resume;
-    callback cancel-print;
-    callback restart-firmware;
-    callback heat(string, int);
-    callback set-speed(int);
-    callback run-macro(string);
-    callback set-tune(string, int);
-    callback toggle-shortcut(string);
-    callback load-lane(string);
-    callback unload-lane(string);
-    callback eject-lane(string);
-    callback dismiss-notice;
-    callback next-camera;
-    callback set-display(int, int);
-    callback restart;
-    callback reset;
-}
+import { Dash, TuneRow, UnitRow } from "dash.slint";
 
 component Card inherits Rectangle {
     border-radius: 8px;
     background: Palette.surface;
-}
-
-component Fact inherits VerticalLayout {
-    in property <string> name;
-    in property <string> value;
-    horizontal-stretch: 1;
-    preferred-width: 0px;
-    Label { text: root.name; color: Palette.muted; font-size: 14px; }
-    Label { text: root.value; font-size: 16px; font-weight: 600; }
 }
 
 // An entry of the action bar.
@@ -135,63 +14,66 @@ component Action inherits Rectangle {
     in property <color> tone: Palette.ink;
     in property <bool> enabled: true;
     callback clicked;
-    vertical-stretch: 1;
-    preferred-height: 0px;
     background: touch.pressed ? Palette.divider : transparent;
     accessible-role: button;
     accessible-label: root.text;
     VerticalLayout {
         alignment: center;
         Mdi { text: root.icon; color: root.tone; opacity: root.enabled ? 1 : 0.4; }
-        Label { text: root.text; width: root.width; horizontal-alignment: center; font-weight: 600; opacity: root.enabled ? 1 : 0.4; }
+        Label { text: root.text; width: root.width; horizontal-alignment: center; font-size: 14px; font-weight: 600; opacity: root.enabled ? 1 : 0.4; }
     }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
-component Line inherits Rectangle {
-    height: 1px;
-    background: Palette.divider;
-}
-
-// The lanes of one unit as small pills filled by what's left on the spool, changing to
-// the next unit every 15 seconds, as on the larger Moondash.
+// The lanes of one unit as small pills filled by what's left on the spool, switching
+// between the units as on the larger Moondash. Tapping opens the unit shown.
 component AfcStrip inherits Rectangle {
+    // Wide enough to tell the unit's name.
+    in property <bool> named;
     callback open;
-    private property <int> index;
-    private property <UnitRow> unit: Dash.units[mod(root.index, max(1, Dash.units.length))];
-    height: 42px;
-    background: touch.pressed ? Palette.divider : transparent;
+    private property <int> turn;
+    private property <int> shown: mod(root.turn, max(1, Dash.units.length));
+    border-radius: 5px;
+    background: touch.pressed ? Palette.divider : Palette.raised;
     clip: true;
     Timer {
         interval: 15s;
         running: Dash.units.length > 1;
-        triggered => { root.index = mod(root.index + 1, Dash.units.length); }
+        triggered => { root.turn = mod(root.turn + 1, max(1, Dash.units.length)); }
     }
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 4px;
-        alignment: center;
-        for lane in root.unit.lanes: VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: min(8px, (root.width - 16px) / max(1, root.unit.lanes.length) - 4px);
-                height: 18px;
-                border-radius: 4px;
-                border-width: 1px;
-                border-color: #ffffff14;
-                background: lane.has-filament && lane.fill >= 0 ? lane.color.transparentize(70%)
-                    : lane.has-filament ? lane.color : #ffffff29;
-                clip: true;
-                if lane.has-filament && lane.fill >= 0: Rectangle {
-                    y: parent.height * (1 - lane.fill);
-                    height: parent.height * lane.fill;
-                    background: lane.color;
-                }
+    for unit[row] in Dash.units: Rectangle {
+        private property <int> count: max(1, unit.lanes.length);
+        private property <length> step: root.named ? min(24px, (root.width - 100px) / self.count) : min(18px, (root.width - 6px + 2px) / self.count);
+        if root.named: Label {
+            x: 12px;
+            width: root.width - count * step - 30px;
+            text: unit.name;
+            color: Palette.muted;
+            font-size: 13px;
+        }
+        y: (row - root.shown) * root.height;
+        width: root.width;
+        height: root.height;
+        animate y { duration: 300ms; easing: ease-in-out; }
+        for lane[index] in unit.lanes: Rectangle {
+            x: (root.named ? parent.width - count * step - 10px : (parent.width - count * step + 2px) / 2) + index * step;
+            y: (parent.height - self.height) / 2;
+            width: step - 2px;
+            height: root.named ? 28px : 18px;
+            border-radius: min(4px, self.width / 2);
+            border-width: 1px;
+            border-color: #ffffff14;
+            background: lane.has-filament && lane.fill >= 0 ? lane.color.transparentize(70%)
+                : lane.has-filament ? lane.color : #ffffff29;
+            clip: true;
+            if lane.has-filament && lane.fill >= 0: Rectangle {
+                y: parent.height * (1 - lane.fill);
+                height: parent.height * lane.fill;
+                background: lane.color;
             }
         }
     }
-    touch := TouchArea { clicked => { root.open(); } }
+    touch := TouchArea { clicked => { Dash.unit-index = root.shown; root.open(); } }
 }
 
 export component TunePage inherits Rectangle {
@@ -203,239 +85,255 @@ export component TunePage inherits Rectangle {
             padding: 8px;
             spacing: 6px;
             alignment: start;
-            for entry in Dash.tune: Rectangle {
-                height: 48px;
-                border-radius: 6px;
-                background: touch.pressed ? Palette.raised : Palette.surface;
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 12px;
-                    Mdi { text: entry.icon; width: 24px; color: entry.active ? Palette.accent : Palette.muted; }
-                    Label { text: entry.name; font-size: 16px; horizontal-stretch: 1; }
-                    Label { text: entry.value; font-size: 16px; font-weight: 600; horizontal-alignment: right; }
-                    Mdi { text: Icons.chevron-right; width: 24px; color: Palette.muted; opacity: entry.adjustable ? 1 : 0; }
+            for entry in Dash.tune: VerticalLayout {
+                spacing: 6px;
+                if entry.heading != "": Label { text: entry.heading; height: 22px; color: Palette.muted; font-size: 14px; font-weight: 600; }
+                Rectangle {
+                    height: 48px;
+                    border-radius: 6px;
+                    background: touch.pressed ? Palette.raised : Palette.surface;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Mdi { text: entry.icon; width: 24px; color: entry.active ? Palette.accent : Palette.muted; }
+                        Label { text: entry.name; font-size: 15px; horizontal-stretch: 1; }
+                        Label { text: entry.value; font-size: 15px; font-weight: 600; horizontal-alignment: right; }
+                        Mdi { text: Icons.chevron-right; width: 20px; color: Palette.muted; opacity: entry.adjustable ? 1 : 0; }
+                    }
+                    touch := TouchArea { enabled: entry.adjustable && Dash.ready; clicked => { root.change(entry); } }
                 }
-                touch := TouchArea { enabled: entry.adjustable && Dash.ready; clicked => { root.change(entry); } }
             }
         }
     }
+}
+
+// The camera, with what concerns the printer on top of it.
+component CameraBox inherits Rectangle {
+    background: #000000;
+    clip: true;
+    if Dash.camera-picture.width > 0: Image {
+        source: Dash.camera-picture;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: self.source.width * 1px;
+        height: self.source.height * 1px;
+    }
+    if Dash.camera-picture.width == 0: VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        BigIcon { source: Pictures.camera; color: Palette.divider; }
+        Label {
+            text: Dash.camera-problem != "" ? Dash.camera-problem : I18n.text("camera_loading");
+            color: Palette.muted;
+            horizontal-alignment: center;
+        }
+    }
+    if Dash.camera-count > 1: Rectangle {
+        x: 6px; y: 6px;
+        width: min(parent.width - 12px, camera-row.preferred-width);
+        height: 26px;
+        border-radius: 5px;
+        background: #000000a0;
+        camera-row := HorizontalLayout {
+            padding-left: 8px; padding-right: 8px; spacing: 6px;
+            Mdi { text: Icons.camera-next; font-size: 16px; }
+            Label { text: Dash.camera-name; }
+        }
+    }
+    TouchArea { enabled: Dash.camera-count > 1; clicked => { Dash.next-camera(); } }
+    // A reminder that what's shown isn't the printer.
+    if Dash.simulating: Rectangle {
+        x: parent.width - self.width - 6px;
+        y: 6px;
+        width: badge.preferred-width;
+        height: 26px;
+        border-radius: 5px;
+        background: Palette.accent;
+        badge := HorizontalLayout {
+            padding-left: 8px; padding-right: 8px; spacing: 6px;
+            Mdi { text: Icons.flask; font-size: 16px; color: #ffffff; }
+            Label { text: I18n.text("simulation"); color: #ffffff; font-weight: 600; }
+        }
+    }
+    // Only there when it's needed: for a problem, or to control a print.
+    if Dash.problem || !Dash.ready: Rectangle {
+        y: 0px;
+        width: parent.width;
+        height: problem.preferred-height;
+        background: #000000c0;
+        problem := VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+            Label { text: Dash.title; color: Dash.problem ? Palette.error : Palette.ink; font-size: 16px; font-weight: 600; }
+            if Dash.detail != "": Label { text: Dash.detail; wrap: word-wrap; }
+            if Dash.can-restart-firmware: Tile {
+                height: 44px;
+                label: I18n.text("restart_firmware");
+                clicked => { Dash.restart-firmware(); }
+            }
+        }
+    }
+}
+
+// The running print: thumbnail, progress and its controls.
+component PrintPanel inherits Rectangle {
+    in property <bool> narrow;
+    callback cancel;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 10px;
+        Rectangle {
+            width: root.narrow ? 64px : 80px;
+            border-radius: 6px;
+            background: Palette.raised;
+            if Dash.thumbnail.width > 0: Image { source: Dash.thumbnail; width: parent.width; height: parent.height; image-fit: contain; }
+            if Dash.thumbnail.width == 0: BigIcon { source: Pictures.printer; color: Palette.divider; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 5px;
+            Label { text: Dash.detail; height: 18px; font-weight: 600; }
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Palette.divider;
+                Rectangle { x: 0px; width: parent.width * Dash.progress; border-radius: 3px; background: Palette.accent; }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Label { text: Dash.progress-text + (Dash.remaining != "" ? " · " + Dash.remaining : ""); font-size: root.narrow ? 13px : 15px; font-weight: 600; }
+                    Label { text: Dash.layer; color: Palette.muted; font-size: 13px; }
+                }
+                Tile {
+                    width: root.narrow ? 42px : 46px;
+                    icon: Dash.printing ? Icons.pause : Icons.play;
+                    fill: Palette.accent;
+                    clicked => { if Dash.printing { Dash.pause(); } else { Dash.resume(); } }
+                }
+                Tile { width: root.narrow ? 42px : 46px; icon: Icons.stop; clicked => { root.cancel(); } }
+            }
+        }
+    }
+}
+
+// The action bar, as on the larger Moondash: down the side, or across the screen.
+component ActionBar inherits Rectangle {
+    in property <bool> across;
+    callback ask(string);
+    callback open-filament;
+    private property <bool> has-shortcut: Dash.shortcuts.length > 0;
+    private property <length> shortcut-size: root.across ? 58px : 48px;
+    private property <bool> has-strip: Dash.has-afc && Dash.units.length > 0;
+    private property <length> strip: root.across ? 60px : 28px;
+    private property <length> strip-space: self.has-strip ? self.strip + 6px : 0px;
+
+    for shortcut[index] in Dash.shortcuts: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.across ? shortcut-size : parent.width;
+        height: root.across ? parent.height : shortcut-size;
+        border-radius: 5px;
+        background: !shortcut.active ? (press.pressed ? Palette.divider : Palette.raised)
+            : press.pressed ? Palette.accent.darker(25%) : Palette.accent;
+        opacity: Dash.ready ? 1 : 0.4;
+        accessible-role: button;
+        accessible-label: shortcut.name;
+        Mdi { text: shortcut.icon; color: shortcut.active ? #ffffff : Palette.ink; }
+        press := TouchArea { enabled: Dash.ready; clicked => { Dash.run-shortcut(index); } }
+    }
+    if has-strip: AfcStrip {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        width: root.across ? strip : parent.width;
+        height: root.across ? parent.height : strip;
+        open => { root.open-filament(); }
+    }
+    block := Rectangle {
+        private property <length> offset: has-shortcut ? shortcut-size + 6px : 0px;
+        private property <length> cell: (root.across ? self.width : self.height) / 3;
+        x: root.across ? self.offset : 0px;
+        y: root.across ? 0px : self.offset;
+        width: parent.width - self.x - (root.across ? strip-space : 0px);
+        height: parent.height - self.y - (root.across ? 0px : strip-space);
+        border-radius: 5px;
+        background: Palette.raised;
+        for what[index] in ["nozzle", "bed", "speed"]: Action {
+            x: root.across ? index * block.cell : 0px;
+            y: root.across ? 0px : index * block.cell;
+            width: root.across ? block.cell : parent.width;
+            height: root.across ? parent.height : block.cell;
+            icon: what == "nozzle" ? Icons.nozzle : what == "bed" ? Icons.bed : Icons.speed;
+            text: what == "nozzle" ? Dash.nozzle : what == "bed" ? Dash.bed : Dash.speed;
+            tone: (what == "nozzle" && Dash.nozzle-set > 0) || (what == "bed" && Dash.bed-set > 0) ? Palette.accent : Palette.ink;
+            enabled: Dash.ready;
+            clicked => { root.ask(what); }
+        }
+        for position in [1, 2]: Rectangle {
+            x: root.across ? position * block.cell : 0px;
+            y: root.across ? 0px : position * block.cell;
+            width: root.across ? 1px : parent.width;
+            height: root.across ? parent.height : 1px;
+            background: Palette.divider;
+        }
+    }
+
 }
 
 export component HomePage inherits Rectangle {
     callback ask(string);
     callback open-filament;
+    private property <bool> portrait: root.height > root.width;
 
-    HorizontalLayout {
+    // Upright: the action bar on top, then the camera filling the rest with the print below.
+    if root.portrait: VerticalLayout {
         padding: 6px;
         spacing: 6px;
-
+        ActionBar {
+            across: true;
+            height: 58px;
+            ask(what) => { root.ask(what); }
+            open-filament => { root.open-filament(); }
+        }
         Card {
-            horizontal-stretch: 1;
+            vertical-stretch: 1;
             clip: true;
-            VerticalLayout {
-                Rectangle {
-                    vertical-stretch: 1;
-                    background: #000000;
-                    clip: true;
-                    if Dash.camera-picture.width > 0: Image {
-                        source: Dash.camera-picture;
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        width: self.source.width * 1px;
-                        height: self.source.height * 1px;
-                    }
-                    if Dash.camera-picture.width == 0: VerticalLayout {
-                        alignment: center;
-                        spacing: 4px;
-                        Mdi { text: Icons.camera; font-size: 48px; color: Palette.divider; }
-                        Label {
-                            text: Dash.camera-problem != "" ? Dash.camera-problem : I18n.text("camera_loading");
-                            color: Palette.muted;
-                            horizontal-alignment: center;
-                        }
-                    }
-                    if Dash.camera-count > 1: Rectangle {
-                        x: 6px; y: 6px;
-                        width: min(parent.width - 12px, camera-row.preferred-width);
-                        height: 26px;
-                        border-radius: 5px;
-                        background: #000000a0;
-                        camera-row := HorizontalLayout {
-                            padding-left: 8px; padding-right: 8px; spacing: 6px;
-                            Mdi { text: Icons.camera-next; font-size: 16px; }
-                            Label { text: Dash.camera-name; }
-                        }
-                    }
-                    TouchArea { enabled: Dash.camera-count > 1; clicked => { Dash.next-camera(); } }
-                }
-                if Dash.print-active: Rectangle {
-                    height: 6px;
-                    background: Palette.raised;
-                    Rectangle { x: 0px; width: parent.width * Dash.progress; background: Palette.accent; }
-                }
-                HorizontalLayout {
-                    height: Dash.print-active ? 102px : 108px;
-                    padding: 8px;
-                    padding-left: 10px;
-                    spacing: 8px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    width: 10px; height: 10px; border-radius: 5px;
-                                    background: Dash.online ? Palette.success : Palette.error;
-                                }
-                            }
-                            Label {
-                                text: Dash.title;
-                                color: Dash.problem ? Palette.error : Palette.ink;
-                                font-size: 16px; font-weight: 600;
-                                horizontal-stretch: 1;
-                            }
-                            if Dash.print-active: Label { text: Dash.progress-text; font-size: 16px; font-weight: 600; }
-                        }
-                        if Dash.detail != "": Label { text: Dash.detail; color: Palette.muted; }
-                        if Dash.print-active: HorizontalLayout {
-                            spacing: 6px;
-                            Fact { name: I18n.text("elapsed"); value: Dash.elapsed; }
-                            Fact { name: I18n.text("remaining"); value: Dash.remaining; }
-                            if Dash.layer != "": Fact { name: I18n.text("layer"); value: Dash.layer; }
-                        }
-                        if !Dash.print-active && !Dash.can-restart-firmware && Dash.online: HorizontalLayout {
-                            spacing: 6px;
-                            Fact { name: I18n.text("fan"); value: Dash.fan; }
-                            Fact { name: I18n.text("flow"); value: Dash.flow; }
-                            if Dash.has-chamber: Fact { name: I18n.text("chamber"); value: Dash.chamber; }
-                        }
-                        if Dash.can-restart-firmware: Tile {
-                            height: 40px;
-                            label: I18n.text("restart_firmware");
-                            clicked => { Dash.restart-firmware(); }
-                        }
-                    }
-                    if Dash.print-active: VerticalLayout {
-                        width: 48px;
-                        spacing: 6px;
-                        Tile {
-                            vertical-stretch: 1;
-                            icon: Dash.printing ? Icons.pause : Icons.play;
-                            fill: Palette.accent;
-                            clicked => { if Dash.printing { Dash.pause(); } else { Dash.resume(); } }
-                        }
-                        Tile { vertical-stretch: 1; icon: Icons.stop; clicked => { root.ask("cancel"); } }
-                    }
-                }
-            }
-        }
-
-        // The action bar, as on the larger Moondash.
-        VerticalLayout {
-            width: 72px;
-            spacing: 6px;
-            for shortcut in Dash.shortcuts: Rectangle {
-                height: 48px;
-                border-radius: 5px;
-                clip: true;
-                background: Palette.raised;
-                Action {
-                    icon: Icons.macro; text: shortcut; enabled: Dash.ready;
-                    clicked => { Dash.run-macro(shortcut); }
-                }
-            }
-            Rectangle {
-                vertical-stretch: 1;
-                border-radius: 5px;
-                clip: true;
-                background: Palette.raised;
-                VerticalLayout {
-                    Action {
-                        icon: Icons.nozzle; text: Dash.nozzle; enabled: Dash.ready;
-                        tone: Dash.nozzle-set > 0 ? Palette.accent : Palette.ink;
-                        clicked => { root.ask("nozzle"); }
-                    }
-                    Line {}
-                    Action {
-                        icon: Icons.bed; text: Dash.bed; enabled: Dash.ready;
-                        tone: Dash.bed-set > 0 ? Palette.accent : Palette.ink;
-                        clicked => { root.ask("bed"); }
-                    }
-                    Line {}
-                    Action {
-                        icon: Icons.speed; text: Dash.speed; enabled: Dash.ready;
-                        clicked => { root.ask("speed"); }
-                    }
-                    if Dash.has-afc && Dash.units.length > 0: Line {}
-                    if Dash.has-afc && Dash.units.length > 0: AfcStrip { open => { root.open-filament(); } }
-                }
+            CameraBox { y: 0px; height: parent.height - Dash.print-height; }
+            if Dash.print-active && Dash.ready: PrintPanel {
+                y: parent.height - self.height;
+                height: Dash.print-height;
+                narrow: true;
+                cancel => { root.ask("cancel"); }
             }
         }
     }
-}
-
-component LaneCard inherits Rectangle {
-    in property <LaneRow> lane;
-    callback clicked;
-    border-radius: 8px;
-    border-width: root.lane.loaded ? 2px : 0px;
-    border-color: Palette.accent;
-    background: touch.pressed ? Palette.raised : Palette.surface;
-    accessible-role: button;
-    accessible-label: root.lane.name;
-    VerticalLayout {
-        padding: 8px;
-        spacing: 4px;
-        Rectangle {
-            height: 34px;
-            border-radius: 5px;
-            border-width: 1px;
-            border-color: Palette.divider;
-            background: root.lane.color;
-            Label { text: root.lane.material; color: root.lane.ink; font-weight: 600; horizontal-alignment: center; width: parent.width - 6px; }
-        }
-        Label { text: root.lane.name; font-size: 16px; font-weight: 600; }
-        Label {
-            text: root.lane.busy ? I18n.text("working") : root.lane.loaded ? I18n.text("loaded") : root.lane.weight;
-            color: root.lane.busy || root.lane.loaded ? Palette.accent : Palette.muted;
-        }
-        Label { text: root.lane.map; color: Palette.muted; }
-    }
-    touch := TouchArea { clicked => { root.clicked(); } }
-}
-
-export component FilamentPage inherits Rectangle {
-    callback open-lane(LaneRow);
-    private property <length> card-width: (root.width - 16px - 3 * 8px) / 4;
-
-    if Dash.units.length == 0: Label { text: I18n.text("no_afc"); color: Palette.muted; horizontal-alignment: center; }
-    Flickable {
-        content-height: list.preferred-height;
-        list := VerticalLayout {
-            padding: 8px;
-            spacing: 8px;
-            alignment: start;
-            for unit in Dash.units: VerticalLayout {
-                spacing: 6px;
-                Label { text: unit.name; font-size: 16px; font-weight: 600; height: 24px; }
-                Rectangle {
-                    height: ceil(unit.lanes.length / 4) * (124px + 8px) - 8px;
-                    for lane[index] in unit.lanes: LaneCard {
-                        x: mod(index, 4) * (root.card-width + 8px);
-                        y: floor(index / 4) * (124px + 8px);
-                        width: root.card-width;
-                        height: 124px;
-                        lane: lane;
-                        clicked => { root.open-lane(lane); }
-                    }
-                }
-            }
+    if !root.portrait: Card {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 70px;
+        height: parent.height - 12px;
+        clip: true;
+        CameraBox { y: 0px; height: parent.height - Dash.print-height; }
+        if Dash.print-active && Dash.ready: PrintPanel {
+            y: parent.height - self.height;
+            height: Dash.print-height;
+            cancel => { root.ask("cancel"); }
         }
     }
+
+    if !root.portrait: ActionBar {
+        x: parent.width - 58px;
+        y: 6px;
+        width: 52px;
+        height: parent.height - 12px;
+        ask(what) => { root.ask(what); }
+        open-filament => { root.open-filament(); }
+    }
+
 }
 
 component StepperRow inherits Rectangle {
@@ -445,6 +343,7 @@ component StepperRow inherits Rectangle {
     in property <bool> can-lower;
     in property <bool> can-raise;
     callback step(int);
+    in property <bool> narrow;
     height: 48px;
     border-radius: 6px;
     background: Palette.surface;
@@ -453,9 +352,9 @@ component StepperRow inherits Rectangle {
         padding-right: 5px;
         padding-top: 5px;
         padding-bottom: 5px;
-        spacing: 12px;
+        spacing: root.narrow ? 6px : 12px;
         Mdi { text: root.icon; width: 24px; }
-        Label { text: root.title; font-size: 16px; horizontal-stretch: 1; }
+        Label { text: root.title; font-size: root.narrow ? 14px : 16px; wrap: word-wrap; horizontal-stretch: 1; }
         Tile { width: 48px; icon: Icons.minus; enabled: root.can-lower; clicked => { root.step(-1); } }
         Label { text: root.value; width: 56px; horizontal-alignment: center; font-weight: 600; }
         Tile { width: 48px; icon: Icons.plus; enabled: root.can-raise; clicked => { root.step(1); } }
@@ -469,6 +368,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> host;
     callback open-setup(int);
     callback open-shortcuts;
+    callback open-dev;
     callback ask(string);
     private property <[int]> sleep-choices: [0, 1, 2, 5, 10, 30, 60];
     private property <int> sleep-index: Dash.sleep-minutes == 0 ? 0 : Dash.sleep-minutes <= 1 ? 1 : Dash.sleep-minutes <= 2 ? 2
@@ -480,6 +380,22 @@ export component SettingsPage inherits Rectangle {
             padding: 8px;
             spacing: 6px;
             alignment: start;
+            // Also at the top while an update waits, as the list is long.
+            if Dash.update-version != "": Rectangle {
+                height: 48px;
+                border-radius: 6px;
+                background: banner.pressed ? Palette.accent.darker(20%) : Palette.accent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    Mdi { text: Icons.update; width: 24px; color: #ffffff; }
+                    Label { text: Dash.update-status; font-size: 16px; font-weight: 600; color: #ffffff; horizontal-stretch: 1; }
+                    Label { text: I18n.text("update_install"); color: #ffffff; }
+                    Mdi { text: Icons.chevron-right; width: 24px; color: #ffffff; }
+                }
+                banner := TouchArea { clicked => { root.ask("update"); } }
+            }
             ListRow {
                 icon: Icons.language; title: I18n.text("language"); detail: root.language-name; trailing: Icons.chevron-right;
                 clicked => { root.open-setup(1); }
@@ -494,24 +410,47 @@ export component SettingsPage inherits Rectangle {
                 clicked => { root.open-setup(3); }
             }
             ListRow {
-                icon: Icons.macro; title: I18n.text("shortcuts"); detail: Dash.shortcuts.length; trailing: Icons.chevron-right;
+                icon: Icons.macro; title: I18n.text("shortcuts"); detail: Dash.shortcuts.length + "/" + Dash.most-shortcuts; trailing: Icons.chevron-right;
                 clicked => { root.open-shortcuts(); }
             }
             StepperRow {
+                narrow: root.width < 350px;
                 icon: Icons.brightness; title: I18n.text("brightness"); value: Dash.brightness + "%";
                 can-lower: Dash.brightness > 10;
                 can-raise: Dash.brightness < 100;
                 step(by) => { Dash.set-display(clamp(Dash.brightness + by * 10, 10, 100), Dash.sleep-minutes); }
             }
             StepperRow {
+                narrow: root.width < 350px;
                 icon: Icons.sleep; title: I18n.text("screen_off");
                 value: Dash.sleep-minutes == 0 ? I18n.text("never") : Dash.sleep-minutes + " min";
                 can-lower: root.sleep-index > 0;
                 can-raise: root.sleep-index < root.sleep-choices.length - 1;
                 step(by) => { Dash.set-display(Dash.brightness, root.sleep-choices[root.sleep-index + by]); }
             }
+            ListRow {
+                icon: Icons.orientation; title: I18n.text("orientation"); trailing: Icons.chevron-right;
+                detail: Dash.rotation + "°" + (mod(Dash.rotation, 180) == 90 ? " (" + I18n.text("vertical") + ")" : "");
+                clicked => { root.ask("orientation"); }
+            }
             ListRow { icon: Icons.restart; title: I18n.text("restart"); clicked => { root.ask("restart"); } }
             ListRow { icon: Icons.reset; title: I18n.text("reset"); clicked => { root.ask("reset"); } }
+            ListRow {
+                icon: Icons.flask; title: I18n.text("developer"); trailing: Icons.chevron-right;
+                clicked => { root.open-dev(); }
+            }
+            ListRow {
+                icon: Icons.update; title: I18n.text("update_title"); detail: Dash.update-status;
+                trailing: Dash.update-version != "" ? Icons.chevron-right : "";
+                trailing-color: Palette.accent;
+                clicked => {
+                    if Dash.update-version != "" {
+                        root.ask("update");
+                    } else {
+                        Dash.check-update();
+                    }
+                }
+            }
             ListRow {
                 icon: Icons.about; title: "Moondash " + Dash.version; detail: root.address;
             }
@@ -519,35 +458,25 @@ export component SettingsPage inherits Rectangle {
     }
 }
 
-export component ShortcutsPage inherits Rectangle {
-    callback close;
-    VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
-        HorizontalLayout {
-            height: 40px;
-            spacing: 10px;
-            Tile { width: 48px; icon: Icons.back; clicked => { root.close(); } }
-            Label { text: I18n.text("shortcuts"); font-size: 20px; font-weight: 600; horizontal-stretch: 1; }
+export component OrientationDialog inherits Dialog {
+    callback closed;
+    title: I18n.text("orientation");
+    card-height: 220px;
+    for row in [0, 180]: HorizontalLayout {
+        height: 46px;
+        spacing: 10px;
+        for degrees in [row, row + 90]: Tile {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            label: degrees + "°" + (degrees > row ? " (" + I18n.text("vertical") + ")" : "");
+            fill: degrees == Dash.rotation ? Palette.accent : Palette.raised;
+            clicked => { root.closed(); Dash.rotate(degrees); }
         }
-        Label {
-            height: 20px;
-            color: Palette.muted;
-            text: Dash.macros.length == 0 ? I18n.text("shortcuts_none") : Dash.shortcuts-hint;
-        }
-        Flickable {
-            vertical-stretch: 1;
-            content-height: list.preferred-height;
-            list := VerticalLayout {
-                alignment: start;
-                spacing: 6px;
-                for entry in Dash.macros: ListRow {
-                    icon: Icons.macro; title: entry.name; trailing: entry.chosen ? Icons.check : "";
-                    trailing-color: Palette.success;
-                    clicked => { Dash.toggle-shortcut(entry.name); }
-                }
-            }
-        }
+    }
+    HorizontalLayout {
+        height: 46px;
+        alignment: end;
+        Tile { width: 120px; label: I18n.text("close"); fill: transparent; clicked => { root.closed(); } }
     }
 }
 
@@ -555,6 +484,7 @@ export component ConfirmDialog inherits Dialog {
     in property <string> detail;
     in property <string> accept;
     in property <string> refuse: I18n.text("cancel");
+    in property <color> accept-fill: Palette.error;
     callback accepted;
     callback closed;
     Text { text: root.detail; color: Palette.ink; font-size: 14px; wrap: word-wrap; vertical-stretch: 1; overflow: elide; }
@@ -563,7 +493,7 @@ export component ConfirmDialog inherits Dialog {
         spacing: 10px;
         Tile { label: root.refuse; horizontal-stretch: 1; preferred-width: 0px; clicked => { root.closed(); } }
         if root.accept != "": Tile {
-            label: root.accept; fill: Palette.error; horizontal-stretch: 1; preferred-width: 0px;
+            label: root.accept; fill: root.accept-fill; horizontal-stretch: 1; preferred-width: 0px;
             clicked => { root.accepted(); root.closed(); }
         }
     }
@@ -583,16 +513,17 @@ export component ValueDialog inherits Dialog {
     pure function name(value: int) -> string {
         return value == 0 ? I18n.text("off") : value / root.scale + root.unit;
     }
-    card-height: 226px;
+    card-height: root.narrow ? 274px : 226px;
+    if root.narrow: Label { text: root.name(root.value); height: 36px; font-size: 28px; font-weight: 600; horizontal-alignment: center; }
     HorizontalLayout {
         height: 48px;
         spacing: 8px;
-        for by in [-root.large-step, -root.small-step]: Tile { width: 64px; label: by / root.scale; clicked => { root.value = max(root.lowest, root.value + by); } }
-        Label {
+        for by in [-root.large-step, -root.small-step]: Tile { preferred-width: 64px; horizontal-stretch: root.narrow ? 1 : 0; label: by / root.scale; clicked => { root.value = max(root.lowest, root.value + by); } }
+        if !root.narrow: Label {
             text: root.name(root.value);
             font-size: 28px; font-weight: 600; horizontal-alignment: center; horizontal-stretch: 1;
         }
-        for by in [root.small-step, root.large-step]: Tile { width: 64px; label: "+" + by / root.scale; clicked => { root.value = min(root.highest, root.value + by); } }
+        for by in [root.small-step, root.large-step]: Tile { preferred-width: 64px; horizontal-stretch: root.narrow ? 1 : 0; label: "+" + by / root.scale; clicked => { root.value = min(root.highest, root.value + by); } }
     }
     HorizontalLayout {
         height: 42px;
@@ -611,35 +542,6 @@ export component ValueDialog inherits Dialog {
         Tile {
             label: I18n.text("set"); fill: Palette.accent; horizontal-stretch: 1; preferred-width: 0px;
             clicked => { root.chosen(root.value); root.closed(); }
-        }
-    }
-}
-
-export component LaneDialog inherits Dialog {
-    in property <LaneRow> lane;
-    callback closed;
-    private property <bool> allowed: Dash.online && !Dash.printing && !Dash.lane-busy && root.lane.has-filament;
-    title: root.lane.name + (root.lane.has-filament ? " · " + root.lane.material : "");
-    Text {
-        text: !root.lane.has-filament ? I18n.text("lane_no_filament") : Dash.printing ? I18n.text("lane_printing")
-            : root.lane.loaded ? I18n.text("lane_loaded") : I18n.text("lane_ready");
-        color: Palette.muted; font-size: 14px; wrap: word-wrap; vertical-stretch: 1;
-    }
-    HorizontalLayout {
-        height: 46px;
-        spacing: 10px;
-        Tile { label: I18n.text("close"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.closed(); } }
-        if !root.lane.loaded: Tile {
-            label: I18n.text("eject"); enabled: root.allowed; horizontal-stretch: 1; preferred-width: 0px;
-            clicked => { Dash.eject-lane(root.lane.name); root.closed(); }
-        }
-        Tile {
-            label: root.lane.loaded ? I18n.text("unload") : I18n.text("load");
-            fill: Palette.accent; enabled: root.allowed; horizontal-stretch: 1; preferred-width: 0px;
-            clicked => {
-                if root.lane.loaded { Dash.unload-lane(root.lane.name); } else { Dash.load-lane(root.lane.name); }
-                root.closed();
-            }
         }
     }
 }

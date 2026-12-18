@@ -2428,10 +2428,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "moondash-sc01-app"
-version = "0.1.0"
+name = "moondash-esp-app"
+version = "0.0.1"
 dependencies = [
  "log",
+ "miniz_oxide 0.8.9",
  "png",
  "serde",
  "serde_json",
@@ -2442,11 +2443,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "moondash-sc01-simulator"
-version = "0.1.0"
+name = "moondash-esp-simulator"
+version = "0.0.1"
 dependencies = [
  "log",
- "moondash-sc01-app",
+ "moondash-esp-app",
  "serde_json",
  "slint",
 ]

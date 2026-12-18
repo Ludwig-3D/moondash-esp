@@ -1,21 +1,26 @@
 [package]
-name = "moondash-sc01-plus"
-version = "0.1.0"
-description = "Moondash firmware for the WT32-SC01 Plus"
+name = "moondash-esp"
+version = "0.0.1"
+description = "Moondash firmware for ESP32 boards with a touchscreen"
 edition = "2024"
 license = "MIT"
 publish = false
 
 [[bin]]
-name = "moondash-sc01-plus"
+name = "moondash-esp"
 harness = false
 
 [workspace]
 
+# Exactly one board; see src/board/mod.rs.
+[features]
+default = ["wt32-sc01-plus"]
+wt32-sc01-plus = []
+
 [dependencies]
 esp-idf-svc = "0.54"
 log = "0.4"
-moondash-sc01-app = { path = "../app", default-features = false, features = ["embedded"] }
+moondash-esp-app = { path = "../app", default-features = false, features = ["embedded"] }
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "renderer-software"] }
 
 [build-dependencies]
@@ -27,7 +32,7 @@ lto = "fat"
 codegen-units = 1
 
 # Decoding camera pictures and drawing are worth the larger code.
-[profile.release.package.moondash-sc01-app]
+[profile.release.package.moondash-esp-app]
 opt-level = 3
 [profile.release.package.i-slint-renderer-software]
 opt-level = 3

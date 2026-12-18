@@ -1,0 +1,194 @@
+import { BigIcon, Dialog, Icons, Label, Mdi, Palette, Pictures, Tile } from "widgets.slint";
+import { I18n } from "i18n.slint";
+import { Dash, FileRow } from "dash.slint";
+
+component FileCard inherits Rectangle {
+    in property <FileRow> item;
+    callback clicked;
+    border-radius: 8px;
+    background: touch.pressed ? Palette.divider : Palette.raised;
+    clip: true;
+    if root.item.picture.width > 0: Image { source: root.item.picture; width: parent.width; height: parent.height; image-fit: cover; }
+    if root.item.folder: VerticalLayout {
+        alignment: center;
+        padding: 8px;
+        spacing: 6px;
+        BigIcon { source: Pictures.folder; color: Palette.accent; }
+        Label { text: root.item.name; horizontal-alignment: center; font-weight: 600; wrap: word-wrap; }
+    }
+    if !root.item.folder: Rectangle {
+        if root.item.picture.width == 0: BigIcon { source: Pictures.printer; color: Palette.divider; }
+        Rectangle {
+            y: 0px;
+            height: title.preferred-height + 10px;
+            background: #000000a8;
+            title := Label {
+                x: 8px; y: 5px; width: parent.width - 16px;
+                text: root.item.name; font-size: 13px; font-weight: 600; wrap: word-wrap;
+                max-height: 36px;
+            }
+        }
+        if root.item.detail != "": Rectangle {
+            y: parent.height - self.height;
+            height: 26px;
+            background: #000000a8;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                Mdi { text: Icons.clock; font-size: 16px; width: 16px; color: Palette.muted; }
+                Label { text: root.item.detail; font-size: 13px; color: Palette.muted; }
+            }
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// The print files as cards. Only the cards in view exist, and only they get pictures.
+export component FilesPage inherits Rectangle {
+    private property <bool> portrait: self.height > self.width;
+    init => { Dash.open-files(Dash.files-folder); }
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+        Rectangle {
+            height: 48px;
+            border-radius: 6px;
+            background: Palette.surface;
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 6px;
+                if Dash.files-folder != "": Tile { width: 44px; icon: Icons.back; fill: transparent; clicked => { Dash.files-up(); } }
+                if Dash.files-folder == "": Mdi { width: 36px; text: Icons.files; color: Palette.muted; }
+                Label { text: Dash.files-folder == "" ? I18n.text("files") : Dash.files-folder; font-size: 16px; horizontal-stretch: 1; }
+                Tile {
+                    width: 44px;
+                    icon: Dash.files-by-name ? Icons.sort-name : Icons.clock;
+                    fill: transparent;
+                    accessible-label: I18n.text(Dash.files-by-name ? "sort_name" : "sort_newest");
+                    clicked => { Dash.sort-files(); }
+                }
+                Tile { width: 44px; icon: Icons.refresh; fill: transparent; clicked => { Dash.open-files(Dash.files-folder); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Dash.files-status != "": Label {
+                text: Dash.files-status; color: Palette.muted; wrap: word-wrap; horizontal-alignment: center;
+            }
+            grid := Flickable {
+                private property <int> columns: root.portrait ? 2 : 3;
+                private property <length> gap: 6px;
+                private property <length> cell-width: (self.width - (self.columns - 1) * self.gap) / self.columns;
+                private property <length> cell-height: root.portrait ? 170px : 150px;
+                private property <int> first-row: max(0, floor(-self.content-y / (self.cell-height + self.gap)));
+                private property <int> rows: ceil(self.height / (self.cell-height + self.gap)) + 1;
+                private property <int> first: self.first-row * self.columns;
+                private property <int> count: self.rows * self.columns;
+                private property <string> folder: Dash.files-folder;
+                changed first => { Dash.files-shown(self.first, self.count); }
+                changed count => { Dash.files-shown(self.first, self.count); }
+                changed folder => { self.content-y = 0px; }
+                init => { Dash.files-shown(self.first, self.count); }
+                content-height: ceil(Dash.files.length / self.columns) * (self.cell-height + self.gap) - self.gap;
+                for slot in grid.count: FileCard {
+                    private property <int> index: grid.first + slot;
+                    x: mod(self.index, grid.columns) * (grid.cell-width + grid.gap);
+                    y: floor(self.index / grid.columns) * (grid.cell-height + grid.gap);
+                    width: grid.cell-width;
+                    height: grid.cell-height;
+                    visible: self.index < Dash.files.length;
+                    item: Dash.files[self.index];
+                    clicked => { Dash.choose-file(self.index); }
+                }
+            }
+        }
+    }
+}
+
+component Fact inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    spacing: 8px;
+    Mdi { text: root.icon; font-size: 16px; width: 18px; color: Palette.muted; }
+    Label { text: root.text; horizontal-stretch: 1; }
+}
+
+// What a file will print, and starting it.
+export component FileDialog inherits Dialog {
+    callback closed;
+    // Opens the lane picker for `Dash.map-tool`.
+    callback pick-lane;
+    private property <bool> tools: Dash.has-afc && Dash.file-tools.length > 0;
+    card-height: root.tools ? 330px : 250px;
+    Label { text: Dash.file.name; height: 40px; font-size: 15px; font-weight: 600; wrap: word-wrap; overflow: elide; }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+        Rectangle {
+            width: 100px;
+            border-radius: 6px;
+            background: Palette.raised;
+            clip: true;
+            if Dash.file.picture.width > 0: Image { source: Dash.file.picture; width: parent.width; height: parent.height; image-fit: contain; }
+            if Dash.file.picture.width == 0: BigIcon { source: Pictures.printer; color: Palette.divider; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            if Dash.file-time != "": Fact { icon: Icons.clock; text: Dash.file-time; }
+            if Dash.file-filament != "": Fact { icon: Icons.weight; text: Dash.file-filament; }
+            if Dash.file-layer != "": Fact { icon: Icons.layers; text: Dash.file-layer; }
+        }
+    }
+    // The lane each tool prints from; tapping one picks another.
+    if root.tools: HorizontalLayout {
+        height: 68px;
+        spacing: 6px;
+        for tool in Dash.file-tools: Rectangle {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            max-width: 72px;
+            border-radius: 8px;
+            background: tool.color;
+            clip: true;
+            Label { y: 3px; height: 18px; width: parent.width; text: tool.name; color: tool.ink; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+            Label { y: 20px; height: 16px; width: parent.width - 4px; x: 2px; text: tool.material; color: tool.ink; font-size: 12px; horizontal-alignment: center; overflow: elide; }
+            // The lane it prints from, and a warning if that has another material.
+            Rectangle {
+                y: parent.height - self.height;
+                height: 30px;
+                background: tool.lane-color;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    padding-left: 2px;
+                    padding-right: 2px;
+                    if tool.mismatch: Mdi { text: Icons.alert; font-size: 16px; width: 16px; color: tool.lane-ink; }
+                    Label { text: tool.lane; color: tool.lane-ink; font-size: 12px; font-weight: 600; overflow: elide; }
+                }
+            }
+            TouchArea {
+                clicked => {
+                    Dash.map-tool = tool;
+                    Dash.map-unit = tool.unit;
+                    root.pick-lane();
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        height: 46px;
+        spacing: 10px;
+        Tile { label: I18n.text("cancel"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.closed(); } }
+        Tile {
+            label: I18n.text("print_start");
+            fill: Palette.accent;
+            ink: #ffffff;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            enabled: Dash.ready && !Dash.print-active;
+            clicked => { Dash.start-print(Dash.file.path); }
+        }
+    }
+}

@@ -1,19 +1,21 @@
 //! Renders the screens to PNG files, line by line like the firmware does.
-//! Usage: cargo run -p moondash-sc01-app --example screenshots -- <folder> [printer-with-camera]
+//! Usage: cargo run -p moondash-esp-app --example screenshots -- <folder> [printer-with-camera [print-file]]
 
-use moondash_sc01_app::{
+use moondash_esp_app::{
     Dash, MainWindow,
     discover::Found,
     locale::{self, LANGUAGES, tr},
     printer::Printer,
-    settings::Settings,
+    settings::{Rotation, Settings, Shortcut},
+    simulation::Scenario,
     state::{Link, Network, Setup, Shared, State, Task, Wifi},
+    update::Release,
     view,
 };
 use slint::{
-    ComponentHandle, Model, PhysicalSize, PlatformError,
+    ComponentHandle, LogicalPosition, Model, PhysicalSize, PlatformError,
     platform::{
-        Platform, WindowAdapter,
+        Platform, PointerEventButton, WindowAdapter, WindowEvent,
         software_renderer::{
             LineBufferProvider, MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel,
         },
@@ -27,8 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const WIDTH: usize = 480;
-const HEIGHT: usize = 320;
+const PANEL: (u32, u32) = (320, 480);
 const STATUS: &str = r##"{
     "webhooks": {"state": "ready"},
     "print_stats": {"state": "printing", "print_duration": 4980,
@@ -36,6 +37,7 @@ const STATUS: &str = r##"{
         "info": {"current_layer": 112, "total_layer": 260}},
     "virtual_sdcard": {"progress": 0.427},
     "extruder": {"temperature": 239.8, "target": 240, "pressure_advance": 0.042},
+    "output_pin light": {"value": 1},
     "heater_bed": {"temperature": 79.9, "target": 80},
     "temperature_sensor chamber": {"temperature": 48.2},
     "fan": {"speed": 0.35},
@@ -43,9 +45,10 @@ const STATUS: &str = r##"{
     "heater_fan hotend_fan": {"speed": 1},
     "toolhead": {"max_accel": 8000},
     "gcode_move": {"speed_factor": 1.0, "extrude_factor": 0.98},
-    "AFC": {"units": ["Box_Turtle Turtle_1"], "lanes": ["lane1", "lane2", "lane3", "lane4"], "current_load": "lane1"},
+    "AFC": {"units": ["Box_Turtle Turtle_1", "Box_Turtle Turtle_2"], "lanes": ["lane1", "lane2", "lane3", "lane4"], "current_load": "lane1"},
     "AFC_BoxTurtle Turtle_1": {"lanes": ["lane1", "lane2", "lane3", "lane4"]},
-    "AFC_stepper lane1": {"prep": true, "load": true, "material": "PETG", "color": "#1E88E5", "weight": 812, "map": "T0"},
+    "AFC_BoxTurtle Turtle_2": {"lanes": ["lane5"]},
+    "AFC_stepper lane1": {"prep": true, "load": true, "material": "PETG", "color": "#1E88E5", "weight": 812, "map": "T0", "runout_lane": "lane2"},
     "AFC_stepper lane2": {"prep": true, "load": true, "material": "PETG", "color": "#FDD835", "weight": 455, "map": "T1"},
     "AFC_stepper lane3": {"prep": true, "load": true, "material": "ASA", "color": "#111111", "weight": 1000, "map": "T2"},
     "AFC_stepper lane4": {"prep": false, "load": false, "material": "", "color": "", "weight": 0, "map": "T3"}
@@ -59,7 +62,10 @@ impl Platform for Screen {
     }
 }
 
-struct Frame(Vec<Rgb565Pixel>);
+struct Frame {
+    pixels: Vec<Rgb565Pixel>,
+    width: usize,
+}
 
 impl LineBufferProvider for &mut Frame {
     type TargetPixel = Rgb565Pixel;
@@ -69,7 +75,7 @@ impl LineBufferProvider for &mut Frame {
         range: Range<usize>,
         render: impl FnOnce(&mut [Rgb565Pixel]),
     ) {
-        render(&mut self.0[line * WIDTH..][range]);
+        render(&mut self.pixels[line * self.width..][range]);
     }
 }
 
@@ -77,8 +83,10 @@ fn main() {
     let folder = PathBuf::from(std::env::args().nth(1).expect("output folder"));
     let screen = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
     slint::platform::set_platform(Box::new(Screen(screen.clone()))).unwrap();
-    screen.set_size(PhysicalSize::new(WIDTH as u32, HEIGHT as u32));
-    let mut frame = Frame(vec![Rgb565Pixel(0); WIDTH * HEIGHT]);
+    let mut frame = Frame {
+        pixels: vec![Rgb565Pixel(0); (PANEL.0 * PANEL.1) as usize],
+        width: 0,
+    };
 
     let camera_host = std::env::args().nth(2);
     let mut printer = Printer::default();
@@ -89,10 +97,15 @@ fn main() {
             "gcode_macro CLEAN_NOZZLE",
             "gcode_macro LIGHT",
             "gcode_macro LOAD_FILAMENT",
+            "output_pin light",
         ]
         .map(String::from),
     );
     printer.apply(&serde_json::from_str(STATUS).unwrap());
+    let print_file = std::env::args().nth(3);
+    if let Some(file) = &print_file {
+        printer.filename.clone_from(file);
+    }
     let printing = State {
         wifi: Wifi::Connected {
             ssid: "Workshop".into(),
@@ -102,7 +115,10 @@ fn main() {
         printer,
         host: camera_host.clone().unwrap_or("192.168.1.50".into()),
         notice: None,
-        busy_lane: Some("lane3".into()),
+        busy_lanes: vec![("lane3".into(), "load")],
+        save: Default::default(),
+        simulation: Default::default(),
+        update: Default::default(),
         setup: Setup {
             networks: [
                 ("Workshop", -48, true),
@@ -139,9 +155,29 @@ fn main() {
     let joining =
         with(&|state| state.setup.task = Task::Running("Connecting to FRITZ!Box 7590".into()));
     let refused = with(&|state| state.setup.task = Task::Failed(tr("refused").into()));
+    let simulated = with(&|state| {
+        state.printer.print_state = "standby".into();
+        state.busy_lanes.clear();
+        state.toggle_simulation(Scenario::Print);
+        state.toggle_simulation(Scenario::Afc);
+    });
+    let release = Release {
+        version: "0.2.0".into(),
+        url: String::new(),
+        size: 1,
+    };
+    let updatable = with(&|state| {
+        state.printer.print_state = "standby".into();
+        state.update.checked = true;
+        state.update.available = Some(release.clone());
+    });
+    let updating = with(&|state| {
+        state.update.available = Some(release.clone());
+        state.update.progress = Some(0.42);
+    });
     let idle = with(&|state| {
         state.printer.print_state = "standby".into();
-        state.busy_lane = None;
+        state.busy_lanes.clear();
     });
     let plain = with(&|state| {
         state.printer.print_state = "standby".into();
@@ -163,12 +199,37 @@ fn main() {
         ("home-nozzle", &printing, "home", 0, "nozzle"),
         ("home-speed", &printing, "home", 0, "speed"),
         ("shortcuts", &printing, "shortcuts", 0, ""),
+        ("shortcuts-empty", &printing, "shortcuts", 0, ""),
+        ("shortcuts-edit", &printing, "shortcuts", 0, "shortcut"),
+        ("shortcuts-macro", &printing, "shortcuts", 0, "shortcut"),
+        ("shortcuts-filter", &printing, "shortcuts", 0, "shortcut"),
+        ("shortcuts-icon", &printing, "shortcuts", 0, "shortcut"),
         ("setup-done", &printing, "home", 4, ""),
         ("filament", &printing, "filament", 0, ""),
+        ("filament-idle", &idle, "filament", 0, ""),
         ("filament-lane", &idle, "filament", 0, "lane"),
+        ("filament-material", &idle, "filament", 0, "lane"),
+        ("filament-color", &idle, "filament", 0, "lane"),
+        ("filament-spool", &idle, "filament", 0, "spool"),
         ("tune", &printing, "tune", 0, ""),
+        ("dev", &simulated, "dev", 0, ""),
+        ("files", &idle, "files", 0, ""),
+        ("files-print", &idle, "files", 0, "file"),
+        ("files-lane", &idle, "files", 0, "tool-lane"),
+        ("files-mapped", &simulated, "files", 0, "file"),
+        ("home-simulated", &simulated, "home", 0, ""),
         ("tune-advance", &printing, "tune", 0, "tune"),
         ("settings", &printing, "settings", 0, ""),
+        ("settings-update", &updatable, "settings", 0, ""),
+        ("update-question", &updatable, "settings", 0, "update"),
+        ("update-installing", &updating, "home", 0, ""),
+        (
+            "settings-orientation",
+            &printing,
+            "settings",
+            0,
+            "orientation",
+        ),
         ("settings-reset", &printing, "settings", 0, "reset"),
         ("setup-language", &new, "home", 1, ""),
         ("setup-wifi", &new, "home", 2, ""),
@@ -179,19 +240,32 @@ fn main() {
         ("setup-refused", &refused, "home", 3, ""),
         ("change-wifi", &printing, "settings", -2, ""),
     ];
-    for (language, (name, state, page, step, detail)) in LANGUAGES
+    let turns = [0, 90].map(Rotation::from_degrees);
+    for ((language, rotation), (name, state, page, step, detail)) in LANGUAGES
         .iter()
-        .flat_map(|(code, _)| screens.iter().map(move |screen| (code, *screen)))
+        .flat_map(|(code, _)| turns.map(|rotation| (code, rotation)))
+        .flat_map(|turn| screens.iter().map(move |screen| (turn, *screen)))
     {
+        let (width, height) = rotation.size(PANEL);
+        let portrait = height > width;
+        frame.width = width as usize;
+        screen.set_size(PhysicalSize::new(width, height));
         let settings = Settings {
             language: (*language).into(),
             ssid: "Workshop".into(),
             password: "a password".into(),
             host: "192.168.1.50".into(),
-            shortcuts: if name == "home-plain" {
+            rotation,
+            shortcuts: if name == "home-plain" || name == "shortcuts-empty" {
                 Vec::new()
             } else {
-                vec!["LIGHT".into(), "CLEAN_NOZZLE".into()]
+                vec![Shortcut {
+                    name: "Light".into(),
+                    icon: "mdi-lightbulb".into(),
+                    inactive: "LIGHT".into(),
+                    sensor: "output_pin light".into(),
+                    ..Default::default()
+                }]
             },
             ..Default::default()
         };
@@ -216,29 +290,98 @@ fn main() {
         loop {
             std::thread::sleep(Duration::from_millis(60));
             slint::platform::update_timers_and_animations();
+            if page == "files" {
+                // The page asks for its files once it's drawn.
+                window.window().request_redraw();
+                screen.draw_if_needed(|renderer| {
+                    renderer.render_by_line(&mut frame);
+                });
+            }
+            // Files and their pictures come from the printer, if there is one.
+            let files_waiting = page == "files"
+                && camera_host.is_some()
+                && (dash.get_files_status() != ""
+                    || dash
+                        .get_files()
+                        .iter()
+                        .take(4)
+                        .any(|row| !row.folder && row.picture.size().width == 0));
+            if files_waiting && Instant::now() < deadline {
+                continue;
+            }
             let waiting = page == "home"
                 && step == 0
                 && camera_host.is_some()
-                && dash.get_camera_picture().size().width == 0;
+                && (dash.get_camera_picture().size().width == 0
+                    || (print_file.is_some()
+                        && dash.get_print_active()
+                        && dash.get_thumbnail().size().width == 0));
             if !waiting || Instant::now() > deadline {
                 break;
             }
         }
         if step == 0 {
             if detail == "tune" {
-                window.set_tuning(dash.get_tune().row_data(4).unwrap());
+                window.set_tuning(dash.get_tune().row_data(2).unwrap());
             }
-            if detail == "lane" {
-                window.set_lane(dash.get_lanes().row_data(1).unwrap());
+            match detail {
+                "lane" => window.invoke_open_lane("lane2".into()),
+                "spool" => window.invoke_open_runout("lane1".into()),
+                "shortcut" => dash.invoke_open_shortcut(0),
+                "file" | "tool-lane" => {
+                    let first = dash.get_files().iter().position(|row| !row.folder);
+                    dash.invoke_choose_file(first.unwrap_or_default() as i32);
+                    if let Some(tool) = dash.get_file_tools().row_data(0)
+                        && detail == "tool-lane"
+                    {
+                        dash.set_map_unit(tool.unit);
+                        dash.set_map_tool(tool);
+                    }
+                }
+                _ => {}
             }
             window.set_dialog(detail.into());
+        }
+        let taps: &[(f32, f32)] = match (name, portrait) {
+            ("shortcuts-macro", false) => &[(100.0, 120.0)],
+            ("shortcuts-macro", true) => &[(80.0, 200.0)],
+            ("shortcuts-icon", false) => &[(420.0, 70.0)],
+            ("shortcuts-icon", true) => &[(260.0, 150.0)],
+            ("filament-material", false) => &[(300.0, 90.0)],
+            ("filament-material", true) => &[(150.0, 265.0)],
+            ("filament-color", false) => &[(300.0, 155.0)],
+            ("filament-color", true) => &[(150.0, 335.0)],
+            ("shortcuts-filter", false) => &[(100.0, 120.0), (200.0, 66.0)],
+            ("shortcuts-filter", true) => &[(80.0, 200.0), (150.0, 80.0)],
+            // Picks lane3 for the first tool.
+            ("files-mapped", false) => &[(90.0, 200.0), (235.0, 150.0)],
+            ("files-mapped", true) => &[(60.0, 290.0), (195.0, 250.0)],
+            _ => &[],
+        };
+        for (x, y) in taps.iter().copied() {
+            let position = LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            // Layouts are only calculated when drawing.
+            window.window().request_redraw();
+            screen.draw_if_needed(|renderer| {
+                renderer.render_by_line(&mut frame);
+            });
+            for event in [
+                WindowEvent::PointerPressed { position, button },
+                WindowEvent::PointerReleased { position, button },
+            ] {
+                screen.dispatch_event(event);
+                // A flickable waits a moment before it passes on a touch.
+                std::thread::sleep(Duration::from_millis(150));
+                slint::platform::update_timers_and_animations();
+            }
         }
         window.window().request_redraw();
         assert!(screen.draw_if_needed(|renderer| {
             renderer.render_by_line(&mut frame);
         }));
         let rgb: Vec<u8> = frame
-            .0
+            .pixels
             .iter()
             .flat_map(|pixel| {
                 let value = pixel.0;
@@ -249,8 +392,12 @@ fn main() {
                 ]
             })
             .collect();
-        let file = File::create(folder.join(format!("{language}-{name}.png"))).unwrap();
-        let mut encoder = png::Encoder::new(file, WIDTH as u32, HEIGHT as u32);
+        let file = File::create(folder.join(format!(
+            "{language}-{}{name}.png",
+            if portrait { "vertical-" } else { "" }
+        )))
+        .unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
         encoder.set_color(png::ColorType::Rgb);
         encoder
             .write_header()

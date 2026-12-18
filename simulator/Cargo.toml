@@ -1,13 +1,13 @@
 [package]
-name = "moondash-sc01-simulator"
-version = "0.1.0"
-description = "Runs the SC01 Plus interface in a desktop window"
+name = "moondash-esp-simulator"
+version = "0.0.1"
+description = "Runs the interface in a desktop window"
 edition = "2024"
 license = "MIT"
 publish = false
 
 [dependencies]
 log = { version = "0.4", features = ["std"] }
-moondash-sc01-app = { path = "../app" }
+moondash-esp-app = { path = "../app" }
 serde_json = "1"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }

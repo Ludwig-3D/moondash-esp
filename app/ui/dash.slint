@@ -1,0 +1,233 @@
+export struct LaneRow {
+    name: string,
+    material: string,
+    weight: string,
+    color: color,
+    // Readable on the color.
+    ink: color,
+    // Behind the buttons.
+    overlay: color,
+    loaded: bool,
+    has-filament: bool,
+    // Another lane takes over when this one runs out.
+    has-runout: bool,
+    // "load", "unload" or "eject" while that runs.
+    busy: string,
+    // What's left on the spool, from 0 to 1; negative if unknown.
+    fill: float,
+    // The tool it stands in for, such as "T0".
+    map: string,
+}
+
+// A tool a print file uses and the lane it would print from.
+export struct PrintTool {
+    name: string,
+    // What the file prints with it.
+    material: string,
+    color: color,
+    ink: color,
+    // The lane holds another material.
+    mismatch: bool,
+    lane: string,
+    lane-color: color,
+    lane-ink: color,
+    // The unit that has the lane.
+    unit: int,
+}
+
+export struct UnitRow {
+    name: string,
+    lanes: [LaneRow],
+}
+
+// A folder or print file.
+export struct FileRow {
+    name: string,
+    path: string,
+    folder: bool,
+    detail: string,
+    picture: image,
+}
+
+export struct ShortcutRow {
+    name: string,
+    icon: string,
+    // What it runs.
+    detail: string,
+    active: bool,
+}
+
+export struct OptionRow {
+    label: string,
+    icon: string,
+}
+
+export struct Swatch {
+    fill: color,
+}
+
+// A value on the Tune page and how its dialog changes it.
+export struct TuneRow {
+    // Only set on the first row of a section.
+    heading: string,
+    key: string,
+    icon: string,
+    name: string,
+    value: string,
+    active: bool,
+    adjustable: bool,
+    current: int,
+    lowest: int,
+    highest: int,
+    small-step: int,
+    large-step: int,
+    // The dialog's whole numbers are this many times the real value.
+    scale: int,
+    unit: string,
+    presets: [int],
+}
+
+// What the pages show and what they ask for.
+export global Dash {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> problem;
+    in property <bool> online;
+    in property <bool> print-active;
+    in property <bool> printing;
+    in property <bool> can-restart-firmware;
+    in property <float> progress;
+    in property <string> progress-text;
+    // Empty while it can't be told yet.
+    in property <string> remaining;
+    in property <string> layer;
+    in property <image> thumbnail;
+    // What the print takes of the camera's card.
+    out property <length> print-height: print-active && ready ? 96px : 0px;
+    in property <string> nozzle: "-";
+    in property <string> nozzle-target;
+    in property <int> nozzle-set;
+    in property <string> bed: "-";
+    in property <string> bed-target;
+    in property <int> bed-set;
+    in property <string> speed;
+    in property <int> speed-set: 100;
+    // Klipper accepts commands.
+    in property <bool> ready;
+    in property <[ShortcutRow]> shortcuts;
+    in property <int> most-shortcuts;
+    in property <[TuneRow]> tune;
+    in property <bool> has-afc;
+    in property <[UnitRow]> units;
+    in-out property <int> unit-index;
+
+    // The lane whose dialog is open, and what is chosen there.
+    in property <LaneRow> edit-lane;
+    in-out property <string> edit-material;
+    in property <color> edit-color;
+    in property <color> edit-ink;
+    in property <string> edit-hex;
+    // In grams; negative if unknown.
+    in-out property <int> edit-weight;
+    in-out property <string> edit-runout;
+    in-out property <int> runout-unit;
+    in property <[string]> materials;
+    in property <[Swatch]> swatches;
+    in property <[Swatch]> other-colors;
+    in property <bool> saving;
+    in property <string> save-error;
+
+    // The shortcut being edited and the choices for one of its fields.
+    in-out property <string> edit-name;
+    in-out property <string> edit-icon;
+    in-out property <string> edit-glyph;
+    in-out property <string> edit-inactive;
+    in-out property <string> edit-active;
+    in-out property <string> edit-sensor;
+    in property <string> edit-error;
+    in property <[OptionRow]> options;
+    in-out property <string> filter;
+
+    in property <string> notice;
+
+    in property <image> camera-picture;
+    in property <string> camera-problem;
+    in property <string> camera-name;
+    in property <int> camera-count;
+    in property <string> camera-rate;
+    // The screen is off, so there's no use in running the camera.
+    in-out property <bool> asleep;
+
+    in property <int> brightness: 80;
+    in property <int> sleep-minutes;
+    // 0, 90, 180 or 270 degrees.
+    in property <int> rotation;
+    in property <string> version;
+    // Firmware updates: the newer version, if any, and texts about it.
+    in property <string> update-version;
+    in property <string> update-status;
+    in property <string> update-question;
+    in property <string> update-installing;
+    // From 0 to 1 while installing, otherwise negative.
+    in property <float> update-progress: -1;
+    // Pretend printer states: whether any runs, and each of print, AFC, error and offline.
+    in property <bool> simulating;
+    in property <[bool]> simulated: [false, false, false, false];
+    // Memory and the last crash, filled in by the device while the developer page shows.
+    in property <string> device-info;
+
+    // The print files of one folder ("" is the top one), and why there are none.
+    in property <[FileRow]> files;
+    in property <string> files-folder;
+    in property <string> files-status;
+    in-out property <bool> files-by-name;
+    // The file whose dialog is open.
+    in property <FileRow> file;
+    in property <string> file-time;
+    in property <string> file-filament;
+    in property <string> file-layer;
+    // With AFC: the tools it uses, and the one whose lane is being picked.
+    in property <[PrintTool]> file-tools;
+    in-out property <PrintTool> map-tool;
+    in-out property <int> map-unit;
+
+    callback pause;
+    callback resume;
+    callback cancel-print;
+    callback restart-firmware;
+    callback heat(string, int);
+    callback set-speed(int);
+    callback run-shortcut(int);
+    callback set-tune(string, int);
+    // A negative position starts a new one.
+    callback open-shortcut(int);
+    callback find-options(string, string);
+    pure callback glyph(string) -> string;
+    callback save-shortcut() -> bool;
+    callback remove-shortcut(int);
+    callback choose-color(color);
+    callback save-lane;
+    callback save-runout;
+    callback load-lane(string);
+    callback unload-lane(string);
+    callback eject-lane(string);
+    callback dismiss-notice;
+    callback simulate(string);
+    callback check-update;
+    callback install-update;
+    callback open-files(string);
+    callback files-up;
+    callback sort-files;
+    // The cards in view, so their pictures can be loaded.
+    callback files-shown(int, int);
+    callback choose-file(int);
+    callback start-print(string);
+    // Prints `map-tool` from the lane.
+    callback map-lane(string);
+    callback insert-filament;
+    callback next-camera;
+    callback set-display(int, int);
+    callback rotate(int);
+    callback restart;
+    callback reset;
+}

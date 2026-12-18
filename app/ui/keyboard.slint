@@ -19,7 +19,8 @@ export component Keyboard inherits Rectangle {
     private property <length> gap: 5px;
     private property <length> inset: 6px;
     private property <length> key-width: (root.width - 2 * root.inset - 9 * root.gap) / 10;
-    private property <length> key-height: 50px;
+    private property <bool> narrow: root.width < 400px;
+    private property <length> key-height: clamp((root.height - 120px) / 4, 50px, 64px);
     private property <[[string]]> keys: mode == 0 ? [
         ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
         ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
@@ -40,7 +41,7 @@ export component Keyboard inherits Rectangle {
     VerticalLayout {
         padding: root.inset;
         spacing: root.gap;
-        alignment: space-between;
+        alignment: root.narrow ? end : space-between;
 
         HorizontalLayout {
             height: 22px;
@@ -93,13 +94,13 @@ export component Keyboard inherits Rectangle {
             height: root.key-height;
             spacing: root.gap;
             Tile {
-                width: 76px;
+                width: root.narrow ? 54px : 76px;
                 label: root.mode == 0 ? "123" : root.mode == 1 ? "#+=" : "ABC";
                 clicked => { root.mode = mod(root.mode + 1, 3); root.shifted = false; }
             }
-            Tile { label: I18n.text("space"); horizontal-stretch: 1; clicked => { root.value += " "; } }
-            Tile { width: 98px; label: I18n.text("cancel"); clicked => { root.cancelled(); } }
-            Tile { width: 98px; label: root.done-label; fill: Palette.accent; clicked => { root.done(); } }
+            Tile { icon: root.narrow ? Icons.space : ""; label: I18n.text("space"); horizontal-stretch: 1; clicked => { root.value += " "; } }
+            Tile { width: root.narrow ? 86px : 98px; label: I18n.text("cancel"); clicked => { root.cancelled(); } }
+            Tile { width: root.narrow ? 86px : 98px; label: root.done-label; fill: Palette.accent; clicked => { root.done(); } }
         }
     }
 }
