@@ -15,7 +15,7 @@ jobs:
           - board: wt32-sc01-plus
             chip: esp32s3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - uses: esp-rs/xtensa-toolchain@v1.7.0
         env:
