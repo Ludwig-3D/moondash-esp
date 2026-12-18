@@ -1,6 +1,6 @@
 [package]
 name = "moondash-esp"
-version = "0.0.1"
+version = "0.0.2"
 description = "Moondash firmware for ESP32 boards with a touchscreen"
 edition = "2024"
 license = "MIT"

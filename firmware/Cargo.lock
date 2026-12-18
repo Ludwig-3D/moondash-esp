@@ -2867,7 +2867,7 @@ dependencies = [
 
 [[package]]
 name = "moondash-esp"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "embuild",
  "esp-idf-svc",
@@ -2879,7 +2879,7 @@ dependencies = [
 
 [[package]]
 name = "moondash-esp-app"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "log",
  "miniz_oxide 0.9.1",
@@ -2893,7 +2893,7 @@ dependencies = [
 
 [[package]]
 name = "moondash-picture"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "slint",
 ]

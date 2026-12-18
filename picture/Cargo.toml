@@ -1,6 +1,6 @@
 [package]
 name = "moondash-picture"
-version = "0.0.1"
+version = "0.0.2"
 description = "JPEG decoding into the size a picture is shown at, for Moondash"
 edition = "2024"
 license = "MIT"

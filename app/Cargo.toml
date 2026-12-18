@@ -1,6 +1,6 @@
 [package]
 name = "moondash-esp-app"
-version = "0.0.1"
+version = "0.0.2"
 description = "Moondash UI and Moonraker client shared by the firmware and the simulator"
 edition = "2024"
 license = "MIT"

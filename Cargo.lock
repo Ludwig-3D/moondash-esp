@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "moondash-esp-app"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "log",
  "miniz_oxide 0.9.1",
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "moondash-esp-simulator"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "log",
  "moondash-esp-app",
@@ -2454,7 +2454,7 @@ dependencies = [
 
 [[package]]
 name = "moondash-picture"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "slint",
  "zune-jpeg",

@@ -1,6 +1,6 @@
 [package]
 name = "moondash-esp-simulator"
-version = "0.0.1"
+version = "0.0.2"
 description = "Runs the interface in a desktop window"
 edition = "2024"
 license = "MIT"
