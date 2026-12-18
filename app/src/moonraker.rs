@@ -179,6 +179,77 @@ fn argument(value: &str) -> String {
     }
 }
 
+fn motion_script(request: &Request) -> Option<String> {
+    match request {
+        Request::Home => Some("G28".into()),
+        Request::Jog {
+            axis,
+            direction,
+            step,
+        } => {
+            let distance = match step {
+                crate::printer::JogStep::Tenth => "0.1",
+                crate::printer::JogStep::One => "1",
+                crate::printer::JogStep::Five => "5",
+                crate::printer::JogStep::Ten => "10",
+            };
+            let sign = match direction {
+                crate::printer::JogDirection::Negative => "-",
+                crate::printer::JogDirection::Positive => "",
+            };
+            let feed = if *axis == crate::printer::Axis::Z {
+                600
+            } else {
+                6000
+            };
+            Some(format!(
+                "SAVE_GCODE_STATE NAME=MOONDASH_JOG\nG21\nG91\nG1 {}{}{distance} F{feed}\nRESTORE_GCODE_STATE NAME=MOONDASH_JOG",
+                axis.letter(),
+                sign
+            ))
+        }
+        Request::Level(leveling) => Some(leveling.command().into()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+    use crate::printer::{Axis, JogDirection, JogStep, Leveling};
+
+    #[test]
+    fn motion_scripts_use_fixed_steps_and_preserve_gcode_state() {
+        assert_eq!(motion_script(&Request::Home).as_deref(), Some("G28"));
+        assert_eq!(
+            motion_script(&Request::Jog {
+                axis: Axis::Z,
+                direction: JogDirection::Negative,
+                step: JogStep::Tenth,
+            })
+            .as_deref(),
+            Some(
+                "SAVE_GCODE_STATE NAME=MOONDASH_JOG\nG21\nG91\nG1 Z-0.1 F600\nRESTORE_GCODE_STATE NAME=MOONDASH_JOG"
+            )
+        );
+        assert_eq!(
+            motion_script(&Request::Jog {
+                axis: Axis::X,
+                direction: JogDirection::Positive,
+                step: JogStep::Ten,
+            })
+            .as_deref(),
+            Some(
+                "SAVE_GCODE_STATE NAME=MOONDASH_JOG\nG21\nG91\nG1 X10 F6000\nRESTORE_GCODE_STATE NAME=MOONDASH_JOG"
+            )
+        );
+        assert_eq!(
+            motion_script(&Request::Level(Leveling::BedMesh)).as_deref(),
+            Some("BED_MESH_CALIBRATE")
+        );
+    }
+}
+
 /// Sends the user's requests and remembers those with a visible result.
 #[derive(Default)]
 struct Requests {
@@ -209,6 +280,7 @@ impl Requests {
             lane = Some((name, kind));
             script(line)
         };
+        let motion = motion_script(&request);
         let (method, params) = match request {
             Request::Pause => ("printer.print.pause", "{}".into()),
             Request::Resume => ("printer.print.resume", "{}".into()),
@@ -222,6 +294,9 @@ impl Requests {
                 "SET_HEATER_TEMPERATURE HEATER={heater} TARGET={target}"
             )),
             Request::Speed(percent) => script(format!("M220 S{percent}")),
+            Request::Home | Request::Jog { .. } | Request::Level(_) => {
+                script(motion.expect("motion request has a script"))
+            }
             Request::Macro(name) => script(name),
             Request::Fan(object, percent) => script(match object.strip_prefix("fan_generic ") {
                 Some(name) => format!(
@@ -515,13 +590,17 @@ mod tests {
                 expect(&mut socket, "printer.objects.list");
                 socket
                     .send(Message::text(
-                        r#"{"id":3,"result":{"objects":["webhooks","extruder","heater_bed"]}}"#,
+                        r#"{"id":3,"result":{"objects":["webhooks","extruder","heater_bed","toolhead","quad_gantry_level"]}}"#,
                     ))
                     .unwrap();
                 let request = expect(&mut socket, "printer.objects.subscribe");
                 assert!(request["params"]["objects"]["extruder"].is_array());
+                assert_eq!(
+                    request["params"]["objects"]["toolhead"],
+                    serde_json::json!(["max_accel", "homed_axes"])
+                );
                 for message in [
-                    r#"{"id":2,"result":{"eventtime":1.0,"status":{"webhooks":{"state":"ready"},"extruder":{"temperature":200.5,"target":210.0},"heater_bed":{}}}}"#,
+                    r#"{"id":2,"result":{"eventtime":1.0,"status":{"webhooks":{"state":"ready"},"extruder":{"temperature":200.5,"target":210.0},"heater_bed":{},"toolhead":{"homed_axes":"xyz"}}}}"#,
                     r#"{"method":"notify_proc_stat_update","params":[{"a":1}]}"#,
                     r#"{"method":"notify_status_update","params":[{"extruder":{"temperature":201.5}},2.0]}"#,
                 ] {
@@ -545,8 +624,27 @@ mod tests {
                     socket
                         .send(Message::text(format!(r#"{{"id":{id},"result":"ok"}}"#)))
                         .unwrap();
-                    // Stay open until the client goes away.
-                    while socket.read().is_ok() {}
+                    let request = expect(&mut socket, "printer.gcode.script");
+                    assert_eq!(request["params"]["script"], "G28");
+                    let id = &request["id"];
+                    socket
+                        .send(Message::text(format!(r#"{{"id":{id},"result":"ok"}}"#)))
+                        .unwrap();
+                    let request = expect(&mut socket, "printer.gcode.script");
+                    assert_eq!(
+                        request["params"]["script"],
+                        "SAVE_GCODE_STATE NAME=MOONDASH_JOG\nG21\nG91\nG1 X10 F6000\nRESTORE_GCODE_STATE NAME=MOONDASH_JOG"
+                    );
+                    let id = &request["id"];
+                    socket
+                        .send(Message::text(format!(r#"{{"id":{id},"result":"ok"}}"#)))
+                        .unwrap();
+                    let request = expect(&mut socket, "printer.gcode.script");
+                    assert_eq!(request["params"]["script"], "QUAD_GANTRY_LEVEL");
+                    let id = &request["id"];
+                    socket
+                        .send(Message::text(format!(r#"{{"id":{id},"result":"ok"}}"#)))
+                        .unwrap();
                 }
             }
         });
@@ -581,7 +679,14 @@ mod tests {
             weight: Some(750),
         });
         wait(&shared, |state| state.save == Save::Done);
-        drop(client);
+        shared.request(Request::Home);
+        shared.request(Request::Jog {
+            axis: crate::printer::Axis::X,
+            direction: crate::printer::JogDirection::Positive,
+            step: crate::printer::JogStep::Ten,
+        });
+        shared.request(Request::Level(crate::printer::Leveling::QuadGantry));
         server.join().unwrap();
+        drop(client);
     }
 }

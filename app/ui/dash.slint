@@ -62,6 +62,11 @@ export struct OptionRow {
     icon: string,
 }
 
+export struct MotionRow {
+    label: string,
+    command: string,
+}
+
 export struct Swatch {
     fill: color,
 }
@@ -118,6 +123,12 @@ export global Dash {
     in property <int> most-shortcuts;
     in property <[TuneRow]> tune;
     in property <bool> has-afc;
+    in property <bool> motion-enabled;
+    in property <bool> x-homed;
+    in property <bool> y-homed;
+    in property <bool> z-homed;
+    in property <[MotionRow]> levelings;
+    in-out property <int> motion-step: 1;
     in property <[UnitRow]> units;
     in-out property <int> unit-index;
 
@@ -197,6 +208,9 @@ export global Dash {
     callback restart-firmware;
     callback heat(string, int);
     callback set-speed(int);
+    callback motion-home;
+    callback motion-jog(string, int, int);
+    callback motion-level(string);
     callback run-shortcut(int);
     callback set-tune(string, int);
     // A negative position starts a new one.

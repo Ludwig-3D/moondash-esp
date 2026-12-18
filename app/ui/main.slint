@@ -1,15 +1,15 @@
 import { Glyphs, Icons, Label, Mdi, Palette } from "widgets.slint";
 import { I18n } from "i18n.slint";
 import { LanguageRow, NetworkRow, PrinterRow, SetupPage } from "setup.slint";
-import { Dash, FileRow, LaneRow, OptionRow, PrintTool, ShortcutRow, Swatch, TuneRow, UnitRow } from "dash.slint";
-import { ConfirmDialog, HomePage, OrientationDialog, SettingsPage, TunePage, ValueDialog } from "pages.slint";
+import { Dash, FileRow, LaneRow, MotionRow, OptionRow, PrintTool, ShortcutRow, Swatch, TuneRow, UnitRow } from "dash.slint";
+import { ConfirmDialog, HomePage, MotionPage, OrientationDialog, SettingsPage, TunePage, ValueDialog } from "pages.slint";
 import { FilamentPage, LaneEditor, SpoolDialog, ToolLaneDialog } from "afc.slint";
 import { ShortcutEditor, ShortcutsPage } from "shortcuts.slint";
 import { DevPage } from "dev.slint";
 import { FileDialog, FilesPage } from "files.slint";
 export {
     Dash, Glyphs, I18n, Icons, LaneRow, LanguageRow, NetworkRow, OptionRow, PrinterRow,
-    ShortcutRow, Swatch, TuneRow, UnitRow, FileRow, PrintTool
+    ShortcutRow, Swatch, TuneRow, UnitRow, FileRow, PrintTool, MotionRow
 }
 
 component RailItem inherits Rectangle {
@@ -59,8 +59,9 @@ export component MainWindow inherits Window {
     private property <bool> portrait: root.height > root.width;
     private property <length> rail-size: 56px;
     private property <[string]> pages: ["home", "tune", "files", "settings"];
-    // With AFC, its page shares the tune button: switched at the top.
-    private property <bool> tabbed: Dash.has-afc && (root.page == "tune" || root.page == "filament");
+    // Motion shares Tune's rail item, with Filament shown when AFC is available.
+    private property <bool> tabbed: root.page == "tune" || root.page == "motion" || (Dash.has-afc && root.page == "filament");
+    private property <[string]> tabs: Dash.has-afc ? ["tune", "motion", "filament"] : ["tune", "motion"];
     private property <length> tabs-height: root.tabbed ? 52px : 0px;
     // The space for pictures on the home page.
     out property <length> camera-width: root.portrait ? root.width - 12px : root.width - root.rail-size - 70px;
@@ -130,7 +131,7 @@ export component MainWindow inherits Window {
                 name: name;
                 icon: name == "home" ? Icons.home : name == "tune" ? Icons.tune : name == "files" ? Icons.files : Icons.cog;
                 badge: name == "settings" && Dash.update-version != "";
-                selected: root.page == name || (name == "settings" && (root.page == "shortcuts" || root.page == "dev")) || (name == "tune" && root.page == "filament");
+                selected: root.page == name || (name == "settings" && (root.page == "shortcuts" || root.page == "dev")) || (name == "tune" && (root.page == "motion" || root.page == "filament"));
                 clicked => { root.page = name; }
             }
         }
@@ -150,13 +151,13 @@ export component MainWindow inherits Window {
                 padding: 8px;
                 padding-bottom: 0px;
                 spacing: 6px;
-                for tab in ["tune", "filament"]: Rectangle {
+                for tab in root.tabs: Rectangle {
                     border-radius: 6px;
                     background: root.page == tab ? Palette.accent : tab-touch.pressed ? Palette.raised : Palette.surface;
                     HorizontalLayout {
                         alignment: center;
                         spacing: 8px;
-                        Mdi { text: tab == "tune" ? Icons.tune : Icons.filament; width: 24px; color: root.page == tab ? #ffffff : Palette.muted; }
+                        Mdi { text: tab == "tune" ? Icons.tune : tab == "filament" ? Icons.filament : Icons.cog; width: 24px; color: root.page == tab ? #ffffff : Palette.muted; }
                         Label { text: I18n.text(tab); font-size: 16px; color: root.page == tab ? #ffffff : Palette.ink; }
                     }
                     tab-touch := TouchArea { clicked => { root.page = tab; } }
@@ -172,6 +173,10 @@ export component MainWindow inherits Window {
                 y: root.tabs-height;
                 height: parent.height - root.tabs-height;
                 change(entry) => { root.tuning = entry; root.dialog = "tune"; }
+            }
+            if root.page == "motion": MotionPage {
+                y: root.tabs-height;
+                height: parent.height - root.tabs-height;
             }
             if root.page == "settings": SettingsPage {
                 language-name: root.language-name;

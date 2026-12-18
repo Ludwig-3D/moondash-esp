@@ -108,6 +108,99 @@ export component TunePage inherits Rectangle {
     }
 }
 
+component AxisJogRow inherits Rectangle {
+    in property <string> axis;
+    in property <bool> homed;
+    callback jog(int);
+    height: 48px;
+    border-radius: 6px;
+    background: Palette.surface;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 8px;
+        Label { text: root.axis; width: 28px; font-size: 16px; font-weight: 600; }
+        Label { text: root.homed ? I18n.text("motion_homed") : I18n.text("motion_unhomed"); color: Palette.muted; horizontal-stretch: 1; }
+        Tile {
+            width: 58px;
+            height: 38px;
+            label: root.axis + " −";
+            enabled: Dash.motion-enabled && root.homed;
+            clicked => { root.jog(-1); }
+        }
+        Tile {
+            width: 58px;
+            height: 38px;
+            label: root.axis + " +";
+            enabled: Dash.motion-enabled && root.homed;
+            clicked => { root.jog(1); }
+        }
+    }
+}
+
+export component MotionPage inherits Rectangle {
+    Flickable {
+        content-height: list.preferred-height;
+        list := VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            alignment: start;
+            Tile {
+                height: 44px;
+                label: I18n.text("motion_home");
+                fill: Palette.accent;
+                enabled: Dash.motion-enabled;
+                clicked => { Dash.motion-home(); }
+            }
+            Label { text: I18n.text("motion_step"); height: 22px; color: Palette.muted; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 6px;
+                for step in [0, 1, 2, 3]: Tile {
+                    height: 38px;
+                    label: step == 0 ? "0.1 mm" : step == 1 ? "1 mm" : step == 2 ? "5 mm" : "10 mm";
+                    fill: Dash.motion-step == step ? Palette.accent : Palette.surface;
+                    ink: Dash.motion-step == step ? #ffffff : Palette.ink;
+                    clicked => { Dash.motion-step = step; }
+                }
+            }
+            if Dash.motion-enabled && (!Dash.x-homed || !Dash.y-homed || !Dash.z-homed): Label {
+                text: I18n.text("motion_home_first");
+                height: 22px;
+                color: Palette.muted;
+                font-size: 13px;
+            }
+            AxisJogRow {
+                axis: "X";
+                homed: Dash.x-homed;
+                jog(direction) => { Dash.motion-jog("X", direction, Dash.motion-step); }
+            }
+            AxisJogRow {
+                axis: "Y";
+                homed: Dash.y-homed;
+                jog(direction) => { Dash.motion-jog("Y", direction, Dash.motion-step); }
+            }
+            AxisJogRow {
+                axis: "Z";
+                homed: Dash.z-homed;
+                jog(direction) => { Dash.motion-jog("Z", direction, Dash.motion-step); }
+            }
+            Label { text: I18n.text("motion_leveling"); height: 22px; color: Palette.muted; font-weight: 600; }
+            if Dash.levelings.length == 0: Label {
+                text: I18n.text("motion_no_leveling");
+                height: 40px;
+                color: Palette.muted;
+                horizontal-alignment: center;
+            }
+            for leveling in Dash.levelings: Tile {
+                height: 44px;
+                label: leveling.label;
+                enabled: Dash.motion-enabled;
+                clicked => { Dash.motion-level(leveling.command); }
+            }
+        }
+    }
+}
+
 // The camera, with what concerns the printer on top of it.
 component CameraBox inherits Rectangle {
     background: #000000;

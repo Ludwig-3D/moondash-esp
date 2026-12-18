@@ -14,6 +14,74 @@ pub struct Heater {
     pub target: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+impl Axis {
+    pub fn letter(self) -> char {
+        match self {
+            Self::X => 'X',
+            Self::Y => 'Y',
+            Self::Z => 'Z',
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JogDirection {
+    Negative,
+    Positive,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JogStep {
+    Tenth,
+    One,
+    Five,
+    Ten,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leveling {
+    QuadGantry,
+    ZTilt,
+    BedMesh,
+    BedTilt,
+    ScrewsTilt,
+    BedScrews,
+    Delta,
+}
+
+impl Leveling {
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::QuadGantry => "QUAD_GANTRY_LEVEL",
+            Self::ZTilt => "Z_TILT_ADJUST",
+            Self::BedMesh => "BED_MESH_CALIBRATE",
+            Self::BedTilt => "BED_TILT_CALIBRATE",
+            Self::ScrewsTilt => "SCREWS_TILT_CALCULATE",
+            Self::BedScrews => "BED_SCREWS_ADJUST",
+            Self::Delta => "DELTA_CALIBRATE",
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::QuadGantry => "motion_qgl",
+            Self::ZTilt => "motion_z_tilt",
+            Self::BedMesh => "motion_bed_mesh",
+            Self::BedTilt => "motion_bed_tilt",
+            Self::ScrewsTilt => "motion_screws_tilt",
+            Self::BedScrews => "motion_bed_screws",
+            Self::Delta => "motion_delta",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Printer {
     /// Klipper's state: ready, startup, shutdown, error or disconnected.
@@ -39,6 +107,10 @@ pub struct Printer {
     pub pressure_advance: Option<f32>,
     /// The highest one, in mm/s².
     pub acceleration: Option<f32>,
+    /// Klipper's axes that have been homed, such as "xyz".
+    pub homed_axes: String,
+    /// Configured Klipper bed-leveling routines.
+    pub levelings: Vec<Leveling>,
     pub afc: Option<Afc>,
     /// Names of the macros meant for users.
     pub macros: Vec<String>,
@@ -67,6 +139,8 @@ impl Default for Printer {
             fans: BTreeMap::new(),
             pressure_advance: None,
             acceleration: None,
+            homed_axes: String::new(),
+            levelings: Vec::new(),
             speed: 1.0,
             flow: 1.0,
             afc: None,
@@ -308,7 +382,7 @@ pub fn subscription(objects: &[String]) -> String {
             "virtual_sdcard" => &["progress"],
             "extruder" => &["temperature", "target", "pressure_advance"],
             "heater_bed" => &["temperature", "target"],
-            "toolhead" => &["max_accel"],
+            "toolhead" => &["max_accel", "homed_axes"],
             "gcode_move" => &["speed_factor", "extrude_factor"],
             "AFC" => &["units", "lanes", "current_load"],
             name if Some(object) == chamber => {
@@ -396,6 +470,7 @@ struct Extruder {
 #[derive(Deserialize)]
 struct Toolhead {
     max_accel: Option<f32>,
+    homed_axes: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -447,6 +522,7 @@ impl Printer {
     pub fn set_objects(&mut self, objects: &[String]) {
         self.chamber_object = chamber(objects).cloned();
         self.chamber = Heater::default();
+        self.homed_axes.clear();
         self.fans.clear();
         self.macros = objects
             .iter()
@@ -455,6 +531,26 @@ impl Printer {
             .map(str::to_owned)
             .collect();
         self.macros.sort();
+        let has_macro = |command: &str| {
+            self.macros
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(command))
+        };
+        let has_object = |name: &str| objects.iter().any(|object| object == name);
+        self.levelings = [
+            (Leveling::QuadGantry, "quad_gantry_level"),
+            (Leveling::ZTilt, "z_tilt"),
+            (Leveling::BedMesh, "bed_mesh"),
+            (Leveling::BedTilt, "bed_tilt"),
+            (Leveling::ScrewsTilt, "screws_tilt_adjust"),
+            (Leveling::BedScrews, "bed_screws"),
+            (Leveling::Delta, "delta_calibrate"),
+        ]
+        .into_iter()
+        .filter_map(|(leveling, object)| {
+            (has_object(object) || has_macro(leveling.command())).then_some(leveling)
+        })
+        .collect();
         self.pins.clear();
         self.sensors.clear();
         for object in objects {
@@ -484,6 +580,12 @@ impl Printer {
 
     pub fn is_printing(&self) -> bool {
         self.print_state == "printing"
+    }
+
+    pub fn is_homed(&self, axis: Axis) -> bool {
+        self.homed_axes
+            .chars()
+            .any(|homed| homed.eq_ignore_ascii_case(&axis.letter()))
     }
 
     /// Moonraker only sends the fields that changed.
@@ -528,6 +630,7 @@ impl Printer {
                     if toolhead.max_accel.is_some() {
                         self.acceleration = toolhead.max_accel;
                     }
+                    set(&mut self.homed_axes, toolhead.homed_axes);
                 }),
                 "heater_bed" => read(object, value, |heater| self.bed.apply(heater)),
                 "gcode_move" => read(object, value, |factors: GcodeMove| {
@@ -576,6 +679,7 @@ mod tests {
             "gcode_macro PAUSE",
             "temperature_sensor chamber_mcu_temp",
             "temperature_fan chamber_fan",
+            "toolhead",
             "AFC",
             "AFC_stepper lane1",
             "AFC_hub Turtle_1",
@@ -591,10 +695,49 @@ mod tests {
                 "AFC_stepper lane1",
                 "extruder",
                 "temperature_fan chamber_fan",
+                "toolhead",
                 "webhooks"
             ]
         );
+        assert_eq!(
+            value["objects"]["toolhead"],
+            json!(["max_accel", "homed_axes"])
+        );
         assert_eq!(value["objects"]["AFC_BoxTurtle Turtle_1"], json!(["lanes"]));
+    }
+
+    #[test]
+    fn recognizes_leveling_objects_and_exact_macros_and_tracks_homing() {
+        let mut printer = Printer::default();
+        printer.set_objects(&objects(&[
+            "quad_gantry_level",
+            "z_tilt",
+            "bed_mesh",
+            "gcode_macro BED_TILT_CALIBRATE",
+            "screws_tilt_adjust",
+            "bed_screws",
+            "gcode_macro LEVELING_WRAPPER",
+        ]));
+        assert_eq!(
+            printer.levelings,
+            [
+                Leveling::QuadGantry,
+                Leveling::ZTilt,
+                Leveling::BedMesh,
+                Leveling::BedTilt,
+                Leveling::ScrewsTilt,
+                Leveling::BedScrews,
+            ]
+        );
+
+        printer.apply(&serde_json::from_str(r#"{"toolhead":{"homed_axes":"xz"}}"#).unwrap());
+        assert!(printer.is_homed(Axis::X));
+        assert!(!printer.is_homed(Axis::Y));
+        assert!(printer.is_homed(Axis::Z));
+        printer.apply(&serde_json::from_str(r#"{"toolhead":{"homed_axes":"y"}}"#).unwrap());
+        assert!(!printer.is_homed(Axis::X));
+        assert!(printer.is_homed(Axis::Y));
+        assert!(!printer.is_homed(Axis::Z));
     }
 
     #[test]

@@ -395,6 +395,7 @@ impl State {
                 heater.target = *target as f32;
             }
             Request::Speed(percent) => printer.speed = *percent as f32 / 100.0,
+            Request::Home | Request::Jog { .. } | Request::Level(_) => {}
             Request::Flow(percent) => printer.flow = *percent as f32 / 100.0,
             Request::PressureAdvance(thousandths) => {
                 printer.pressure_advance = Some(*thousandths as f32 / 1000.0);

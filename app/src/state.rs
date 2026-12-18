@@ -1,4 +1,9 @@
-use crate::{discover::Found, locale::tr, printer::Printer, simulation::Simulation};
+use crate::{
+    discover::Found,
+    locale::tr,
+    printer::{Axis, JogDirection, JogStep, Leveling, Printer},
+    simulation::Simulation,
+};
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -63,6 +68,13 @@ pub enum Request {
     },
     /// In percent.
     Speed(u32),
+    Home,
+    Jog {
+        axis: Axis,
+        direction: JogDirection,
+        step: JogStep,
+    },
+    Level(Leveling),
     Macro(String),
     /// The object's name and percent.
     Fan(String, u32),
@@ -140,6 +152,13 @@ impl Shared {
     pub fn request(&self, request: Request) {
         let saves = matches!(request, Request::EditLane { .. } | Request::SetRunout(..));
         let mut state = self.lock();
+        if matches!(
+            request,
+            Request::Home | Request::Jog { .. } | Request::Level(_)
+        ) && !motion_allowed(&state, &request)
+        {
+            return;
+        }
         if state.simulate_request(&request) {
             return;
         }
@@ -162,8 +181,75 @@ impl Shared {
     }
 }
 
+fn motion_allowed(state: &State, request: &Request) -> bool {
+    let printer = &state.printer;
+    if state.link != Link::Connected
+        || printer.klippy != "ready"
+        || matches!(printer.print_state.as_str(), "printing" | "paused")
+    {
+        return false;
+    }
+    match request {
+        Request::Home => true,
+        Request::Jog { axis, .. } => printer.is_homed(*axis),
+        Request::Level(leveling) => printer.levelings.contains(leveling),
+        _ => true,
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gates_motion_requests_on_printer_state_homing_and_discovery() {
+        let shared = Shared::default();
+        let jog = Request::Jog {
+            axis: Axis::X,
+            direction: JogDirection::Positive,
+            step: JogStep::One,
+        };
+        shared.request(jog.clone());
+        assert!(shared.take_requests().is_empty());
+
+        {
+            let mut state = shared.lock();
+            state.link = Link::Connected;
+            state.printer.klippy = "ready".into();
+            state.printer.levelings = vec![Leveling::QuadGantry];
+        }
+        shared.request(jog.clone());
+        shared.request(Request::Level(Leveling::ZTilt));
+        assert!(shared.take_requests().is_empty());
+
+        shared.lock().printer.homed_axes = "x".into();
+        shared.request(jog.clone());
+        shared.request(Request::Home);
+        shared.request(Request::Level(Leveling::QuadGantry));
+        assert_eq!(
+            shared.take_requests(),
+            [
+                jog.clone(),
+                Request::Home,
+                Request::Level(Leveling::QuadGantry),
+            ]
+        );
+
+        shared.lock().printer.print_state = "paused".into();
+        shared.request(jog.clone());
+        shared.request(Request::Home);
+        shared.request(Request::Level(Leveling::QuadGantry));
+        assert!(shared.take_requests().is_empty());
+
+        shared.lock().printer.print_state.clear();
+        shared.lock().link = Link::Failed("offline".into());
+        shared.request(Request::Home);
+        assert!(shared.take_requests().is_empty());
+    }
 }

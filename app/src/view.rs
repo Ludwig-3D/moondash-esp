@@ -1,11 +1,11 @@
 use crate::{
-    Dash, FileRow, I18n, Icons, LaneRow, LanguageRow, MainWindow, NetworkRow, OptionRow, PrintTool,
-    PrinterRow, ShortcutRow, Swatch, TuneRow, UnitRow,
+    Dash, FileRow, I18n, Icons, LaneRow, LanguageRow, MainWindow, MotionRow, NetworkRow, OptionRow,
+    PrintTool, PrinterRow, ShortcutRow, Swatch, TuneRow, UnitRow,
     camera::Feed,
     controller::Command,
     files::{Browser, Listing, Tool},
     locale::{self, LANGUAGES, tr, tr_with},
-    printer::{Afc, Heater, Lane, Printer},
+    printer::{Afc, Axis, Heater, JogDirection, JogStep, Lane, Leveling, Printer},
     settings::{MAX_SHORTCUTS, MIN_BRIGHTNESS, Rotation, SHORTCUT_ICONS, Settings, Shortcut},
     simulation::Scenario,
     state::{Link, Request, Save, Setup, Shared, State, Task, Wifi},
@@ -732,6 +732,57 @@ fn attach_pages(
             })
         }
     });
+    dash.on_motion_home({
+        let request = request.clone();
+        move || request(Request::Home)
+    });
+    dash.on_motion_jog({
+        let request = request.clone();
+        move |axis, direction, step| {
+            let axis = match axis.as_str() {
+                "X" => Axis::X,
+                "Y" => Axis::Y,
+                "Z" => Axis::Z,
+                _ => return,
+            };
+            let direction = match direction {
+                -1 => JogDirection::Negative,
+                1 => JogDirection::Positive,
+                _ => return,
+            };
+            let step = match step {
+                0 => JogStep::Tenth,
+                1 => JogStep::One,
+                2 => JogStep::Five,
+                3 => JogStep::Ten,
+                _ => return,
+            };
+            request(Request::Jog {
+                axis,
+                direction,
+                step,
+            });
+        }
+    });
+    dash.on_motion_level({
+        let request = request.clone();
+        move |command| {
+            if let Some(leveling) = [
+                Leveling::QuadGantry,
+                Leveling::ZTilt,
+                Leveling::BedMesh,
+                Leveling::BedTilt,
+                Leveling::ScrewsTilt,
+                Leveling::BedScrews,
+                Leveling::Delta,
+            ]
+            .into_iter()
+            .find(|leveling| leveling.command() == command.as_str())
+            {
+                request(Request::Level(leveling));
+            }
+        }
+    });
     dash.on_load_lane({
         let request = request.clone();
         move |lane| request(Request::LoadLane(lane.into()))
@@ -1310,6 +1361,15 @@ fn show(window: &MainWindow, state: &State) {
     dash.set_speed(slint::format!("{:.0}%", printer.speed * 100.0));
     dash.set_speed_set((printer.speed * 100.0).round() as i32);
     dash.set_ready(online && printer.klippy == "ready");
+    dash.set_motion_enabled(
+        online
+            && printer.klippy == "ready"
+            && !matches!(printer.print_state.as_str(), "printing" | "paused")
+            && !state.is_simulating(),
+    );
+    dash.set_x_homed(printer.is_homed(Axis::X));
+    dash.set_y_homed(printer.is_homed(Axis::Y));
+    dash.set_z_homed(printer.is_homed(Axis::Z));
     dash.set_notice(state.notice.as_deref().unwrap_or_default().into());
     dash.set_has_afc(printer.afc.is_some());
     dash.set_simulating(state.is_simulating());
@@ -1328,6 +1388,7 @@ fn show(window: &MainWindow, state: &State) {
         _ => SharedString::default(),
     });
     show_lanes(&dash, state);
+    show_motion(&dash, &printer.levelings, online);
     show_tune(
         window,
         if online {
@@ -1498,6 +1559,30 @@ fn show_tune(window: &MainWindow, values: Vec<Tune>) {
             dash.set_tune(ModelRc::new(VecModel::from(rows)));
         }
     }
+}
+
+fn show_motion(dash: &Dash, levelings: &[Leveling], online: bool) {
+    let rows: Vec<MotionRow> = if online {
+        levelings
+            .iter()
+            .map(|leveling| MotionRow {
+                label: tr(leveling.text()).into(),
+                command: leveling.command().into(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let shown = dash.get_levelings();
+    if shown.row_count() == rows.len()
+        && shown
+            .iter()
+            .zip(&rows)
+            .all(|(shown, row)| shown.label == row.label && shown.command == row.command)
+    {
+        return;
+    }
+    dash.set_levelings(ModelRc::new(VecModel::from(rows)));
 }
 
 fn show_lanes(dash: &Dash, state: &State) {
