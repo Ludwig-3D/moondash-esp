@@ -39,7 +39,7 @@ jobs:
 
       - name: Install espflash
         run: |
-          sudo apt-get update && sudo apt-get install -y libudev-dev
+          sudo apt-get update && sudo apt-get install -y libudev-dev python3-venv
           cargo install --locked espflash
 
       - uses: actions/cache@v6.1.0

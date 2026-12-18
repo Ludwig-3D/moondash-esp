@@ -56,6 +56,7 @@ To translate the interface, add a catalog to `app/src/locales` and list it in
 Install the ESP Rust toolchain once:
 
 ```sh
+sudo apt install python3-venv
 cargo install --locked espup espflash ldproxy
 espup install --targets esp32s3
 ```
