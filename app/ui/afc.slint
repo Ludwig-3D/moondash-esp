@@ -149,7 +149,7 @@ component LaneBar inherits Rectangle {
         border-bottom-right-radius: 10px;
         background: Palette.accent;
         LaneAction {
-            icon: Icons.eject; label: I18n.text("unload"); ink: #ffffff; enabled: root.free;
+            icon: Icons.eject; label: I18n.text("unload"); ink: Palette.on-accent; enabled: root.free;
             working: root.lane.busy == "unload";
             clicked => { Dash.unload-lane(root.lane.name); }
         }

@@ -62,9 +62,9 @@ component AfcStrip inherits Rectangle {
             height: root.named ? 28px : 18px;
             border-radius: min(4px, self.width / 2);
             border-width: 1px;
-            border-color: #ffffff14;
+            border-color: Palette.ink.with-alpha(0.08);
             background: lane.has-filament && lane.fill >= 0 ? lane.color.transparentize(70%)
-                : lane.has-filament ? lane.color : #ffffff29;
+                : lane.has-filament ? lane.color : Palette.ink.with-alpha(0.16);
             clip: true;
             if lane.has-filament && lane.fill >= 0: Rectangle {
                 y: parent.height * (1 - lane.fill);
@@ -125,8 +125,8 @@ component JogButton inherits Rectangle {
         padding-left: 2px;
         padding-right: 2px;
         opacity: root.enabled ? 1 : 0.35;
-        Mdi { text: root.icon; font-size: 30px; horizontal-alignment: center; }
-        Label { text: root.label; font-size: 12px; color: Palette.muted; horizontal-alignment: center; }
+        Mdi { text: root.icon; font-size: 30px; horizontal-alignment: center; color: touch.pressed && root.enabled ? Palette.on-accent : Palette.ink; }
+        Label { text: root.label; font-size: 12px; color: touch.pressed && root.enabled ? Palette.on-accent : Palette.muted; horizontal-alignment: center; }
     }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
@@ -165,8 +165,8 @@ component JogPad inherits HorizontalLayout {
                 accessible-label: I18n.text("motion_home");
                 VerticalLayout {
                     alignment: center;
-                    Mdi { text: Icons.home; font-size: 30px; color: #ffffff; horizontal-alignment: center; }
-                    Label { text: "XYZ"; font-size: 12px; color: #ffffff; horizontal-alignment: center; }
+                    Mdi { text: Icons.home; font-size: 30px; color: Palette.on-accent; horizontal-alignment: center; }
+                    Label { text: "XYZ"; font-size: 12px; color: Palette.on-accent; horizontal-alignment: center; }
                 }
                 home-touch := TouchArea { enabled: root.can-jog; clicked => { Dash.motion-home(); } }
             }
@@ -215,7 +215,6 @@ component StepChooser inherits GridLayout {
         height: 38px;
         label: step == 0 ? "0.1 mm" : step == 1 ? "1 mm" : step == 2 ? "5 mm" : "10 mm";
         fill: Dash.motion-step == step ? Palette.accent : Palette.surface;
-        ink: Dash.motion-step == step ? #ffffff : Palette.ink;
         clicked => { Dash.motion-step = step; }
     }
 }
@@ -324,8 +323,8 @@ component CameraBox inherits Rectangle {
         background: #000000a0;
         camera-row := HorizontalLayout {
             padding-left: 8px; padding-right: 8px; spacing: 6px;
-            Mdi { text: Icons.camera-next; font-size: 16px; }
-            Label { text: Dash.camera-name; }
+            Mdi { text: Icons.camera-next; font-size: 16px; color: #ffffff; }
+            Label { text: Dash.camera-name; color: #ffffff; }
         }
     }
     TouchArea { enabled: Dash.camera-count > 1; clicked => { Dash.next-camera(); } }
@@ -341,6 +340,7 @@ component CameraBox inherits Rectangle {
             padding-left: 6px; padding-right: 6px;
             Label {
                 font-size: 12px;
+                color: #ffffff;
                 text: "CPU " + (Dash.device.cpu[0] < 0 ? "–" : Dash.device.cpu[0]) + " / "
                     + (Dash.device.cpu[1] < 0 ? "–" : Dash.device.cpu[1]) + " %  RAM "
                     + (Dash.device.ram-total > 0 ? Math.round(100 * Dash.device.ram-used / Dash.device.ram-total) : 0) + " %  PSRAM "
@@ -359,8 +359,8 @@ component CameraBox inherits Rectangle {
         background: Palette.accent;
         badge := HorizontalLayout {
             padding-left: 8px; padding-right: 8px; spacing: 6px;
-            Mdi { text: Icons.flask; font-size: 16px; color: #ffffff; }
-            Label { text: I18n.text("simulation"); color: #ffffff; font-weight: 600; }
+            Mdi { text: Icons.flask; font-size: 16px; color: Palette.on-accent; }
+            Label { text: I18n.text("simulation"); color: Palette.on-accent; font-weight: 600; }
         }
     }
     // Only there when it's needed: for a problem, or to control a print.
@@ -372,8 +372,8 @@ component CameraBox inherits Rectangle {
         problem := VerticalLayout {
             padding: 10px;
             spacing: 4px;
-            Label { text: Dash.title; color: Dash.problem ? Palette.error : Palette.ink; font-size: 16px; font-weight: 600; }
-            if Dash.detail != "": Label { text: Dash.detail; wrap: word-wrap; }
+            Label { text: Dash.title; color: Dash.problem ? #cf6679 : #ffffff; font-size: 16px; font-weight: 600; }
+            if Dash.detail != "": Label { text: Dash.detail; color: #ffffff; wrap: word-wrap; }
             if Dash.can-restart-firmware: Tile {
                 height: 44px;
                 label: I18n.text("restart_firmware");
@@ -450,7 +450,7 @@ component ActionBar inherits Rectangle {
         opacity: Dash.ready ? 1 : 0.4;
         accessible-role: button;
         accessible-label: shortcut.name;
-        Mdi { text: shortcut.icon; color: shortcut.active ? #ffffff : Palette.ink; }
+        Mdi { text: shortcut.icon; color: shortcut.active ? Palette.on-accent : Palette.ink; }
         press := TouchArea { enabled: Dash.ready; clicked => { Dash.run-shortcut(index); } }
     }
     if has-strip: AfcStrip {
@@ -596,10 +596,10 @@ export component SettingsPage inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 12px;
                     spacing: 12px;
-                    Mdi { text: Icons.update; width: 24px; color: #ffffff; }
-                    Label { text: Dash.update-status; font-size: 16px; font-weight: 600; color: #ffffff; horizontal-stretch: 1; }
-                    Label { text: I18n.text("update_install"); color: #ffffff; }
-                    Mdi { text: Icons.chevron-right; width: 24px; color: #ffffff; }
+                    Mdi { text: Icons.update; width: 24px; color: Palette.on-accent; }
+                    Label { text: Dash.update-status; font-size: 16px; font-weight: 600; color: Palette.on-accent; horizontal-stretch: 1; }
+                    Label { text: I18n.text("update_install"); color: Palette.on-accent; }
+                    Mdi { text: Icons.chevron-right; width: 24px; color: Palette.on-accent; }
                 }
                 banner := TouchArea { clicked => { root.ask("update"); } }
             }
@@ -644,6 +644,11 @@ export component SettingsPage inherits Rectangle {
                 step(by) => { Dash.set-camera-fps(clamp(Dash.camera-fps + by, 1, Dash.camera-max-fps)); }
             }
             ListRow {
+                icon: Icons.palette; title: I18n.text("appearance"); trailing: Icons.chevron-right;
+                detail: I18n.text(Dash.light ? "theme_light" : "theme_dark");
+                clicked => { root.ask("appearance"); }
+            }
+            ListRow {
                 icon: Icons.orientation; title: I18n.text("orientation"); trailing: Icons.chevron-right;
                 detail: Dash.rotation + "°" + (mod(Dash.rotation, 180) == 90 ? " (" + I18n.text("vertical") + ")" : "");
                 clicked => { root.ask("orientation"); }
@@ -675,8 +680,10 @@ export component SettingsPage inherits Rectangle {
 
 export component OrientationDialog inherits Dialog {
     callback closed;
+    private property <int> chosen;
+    init => { root.chosen = Dash.rotation; }
     title: I18n.text("orientation");
-    card-height: 220px;
+    fit: true;
     for row in [0, 180]: HorizontalLayout {
         height: 46px;
         spacing: 10px;
@@ -684,14 +691,80 @@ export component OrientationDialog inherits Dialog {
             horizontal-stretch: 1;
             preferred-width: 0px;
             label: degrees + "°" + (degrees > row ? " (" + I18n.text("vertical") + ")" : "");
-            fill: degrees == Dash.rotation ? Palette.accent : Palette.raised;
-            clicked => { root.closed(); Dash.rotate(degrees); }
+            fill: degrees == root.chosen ? Palette.accent : Palette.raised;
+            clicked => { root.chosen = degrees; }
+        }
+    }
+    callback cancelled;
+    callback accepted;
+    cancelled => { root.closed(); }
+    accepted => { root.closed(); if root.chosen != Dash.rotation { Dash.rotate(root.chosen); } }
+    HorizontalLayout {
+        height: 46px + self.padding-top;
+        padding-top: 10px;
+        spacing: 10px;
+        Tile { label: I18n.text("cancel"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.cancelled(); } }
+        Tile { label: I18n.text("set"); fill: Palette.accent; horizontal-stretch: 1; preferred-width: 0px; clicked => { root.accepted(); } }
+    }
+}
+
+// Light or dark, and the accent color. Choices show at once; Cancel goes back.
+export component AppearanceDialog inherits Dialog {
+    callback closed;
+    callback cancelled;
+    callback accepted;
+    private property <bool> start-light;
+    private property <int> start-accent;
+    init => {
+        root.start-light = Dash.light;
+        root.start-accent = Dash.accent-index;
+    }
+    cancelled => {
+        if Dash.light != root.start-light || Dash.accent-index != root.start-accent {
+            Dash.set-theme(root.start-light, root.start-accent);
+        }
+        root.closed();
+    }
+    accepted => { root.closed(); }
+    title: I18n.text("appearance");
+    fit: true;
+    HorizontalLayout {
+        height: 46px;
+        spacing: 10px;
+        for light in [false, true]: Tile {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            label: I18n.text(light ? "theme_light" : "theme_dark");
+            fill: Dash.light == light ? Palette.accent : Palette.raised;
+            clicked => { Dash.set-theme(light, Dash.accent-index); }
+        }
+    }
+    // Two rows of four when there's no room for all in one.
+    GridLayout {
+        spacing: 6px;
+        for accent[index] in Dash.accents: Rectangle {
+            col: mod(index, root.narrow ? 4 : 8);
+            row: floor(index / (root.narrow ? 4 : 8));
+            height: 44px;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: accent;
+                border-width: index == Dash.accent-index ? 3px : 0px;
+                border-color: Palette.ink;
+                accessible-role: button;
+                if index == Dash.accent-index: Mdi { text: Icons.check; font-size: 20px; color: Palette.on-accent; }
+            }
+            TouchArea { clicked => { Dash.set-theme(Dash.light, index); } }
         }
     }
     HorizontalLayout {
-        height: 46px;
-        alignment: end;
-        Tile { width: 120px; label: I18n.text("close"); fill: transparent; clicked => { root.closed(); } }
+        height: 46px + self.padding-top;
+        padding-top: 10px;
+        spacing: 10px;
+        Tile { label: I18n.text("cancel"); horizontal-stretch: 1; preferred-width: 0px; clicked => { root.cancelled(); } }
+        Tile { label: I18n.text("save"); fill: Palette.accent; horizontal-stretch: 1; preferred-width: 0px; clicked => { root.accepted(); } }
     }
 }
 

@@ -194,6 +194,11 @@ export global Dash {
     in property <int> sleep-minutes;
     // Camera pictures per second.
     in property <int> camera-fps: 1;
+    // Light or dark colors, and which of the accents.
+    in property <bool> light;
+    in property <int> accent-index;
+    in property <[color]> accents;
+    callback set-theme(bool, int);
     // The most the device's chip manages.
     in property <int> camera-max-fps: 1;
     callback set-camera-fps(int);

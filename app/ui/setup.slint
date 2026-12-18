@@ -30,8 +30,11 @@ component Step inherits HorizontalLayout {
             height: 26px;
             border-radius: 13px;
             background: root.active ? Palette.accent : root.done ? Palette.success : Palette.raised;
-            if root.done && !root.active: Mdi { text: Icons.check; font-size: 16px; }
-            if !root.done || root.active: Label { text: root.number; horizontal-alignment: center; font-weight: 600; }
+            if root.done && !root.active: Mdi { text: Icons.check; font-size: 16px; color: #ffffff; }
+            if !root.done || root.active: Label {
+                text: root.number; horizontal-alignment: center; font-weight: 600;
+                color: root.active ? Palette.on-accent : Palette.ink;
+            }
         }
     }
     if !root.short || root.active: Label {

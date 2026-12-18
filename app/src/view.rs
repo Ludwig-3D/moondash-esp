@@ -1,13 +1,14 @@
 use crate::{
     Dash, FileRow, I18n, Icons, LaneRow, LanguageRow, MainWindow, MotionRow, NetworkRow, OptionRow,
-    PrintTool, PrinterRow, ShortcutRow, Swatch, TuneRow, UnitRow,
+    Palette, PrintTool, PrinterRow, ShortcutRow, Swatch, TuneRow, UnitRow,
     camera::Feed,
     controller::Command,
     files::{Browser, Listing, Tool},
     locale::{self, LANGUAGES, tr, tr_with},
     printer::{Afc, Axis, Heater, JogDirection, JogStep, Lane, Leveling, Printer},
     settings::{
-        CameraRates, MAX_SHORTCUTS, MIN_BRIGHTNESS, Rotation, SHORTCUT_ICONS, Settings, Shortcut,
+        ACCENTS, CameraRates, MAX_SHORTCUTS, MIN_BRIGHTNESS, Rotation, SHORTCUT_ICONS, Settings,
+        Shortcut,
     },
     simulation::Scenario,
     state::{Link, Request, Save, Setup, Shared, State, Task, Wifi},
@@ -646,6 +647,18 @@ fn attach_pages(
     dash.set_brightness(settings.brightness.clamp(MIN_BRIGHTNESS, 100).into());
     dash.set_sleep_minutes(settings.sleep_minutes.into());
     dash.set_rotation(settings.rotation.degrees());
+    apply_theme(window, settings.light, settings.accent);
+    dash.set_accents(ModelRc::new(VecModel::from_iter(ACCENTS.map(rgb))));
+    dash.on_set_theme({
+        let send = send.clone();
+        let weak = window.as_weak();
+        move |light, index| {
+            let Some(window) = weak.upgrade() else { return };
+            let accent = ACCENTS[(index.max(0) as usize).min(ACCENTS.len() - 1)];
+            apply_theme(&window, light, accent);
+            send(Command::SetTheme { light, accent });
+        }
+    });
     dash.set_camera_fps(camera_rates.chosen(settings.camera_fps).into());
     dash.set_camera_max_fps(camera_rates.chosen(camera_rates.max).into());
     dash.on_set_camera_fps({
@@ -1678,6 +1691,41 @@ fn show_lanes(dash: &Dash, state: &State) {
 }
 
 /// Text that is readable on a color, and a tint to set buttons apart from it.
+/// Sets the colors of the whole interface.
+fn apply_theme(window: &MainWindow, light: bool, accent: u32) {
+    let accent = if ACCENTS.contains(&accent) {
+        accent
+    } else {
+        ACCENTS[0]
+    };
+    let dash = window.global::<Dash>();
+    dash.set_light(light);
+    dash.set_accent_index(ACCENTS.iter().position(|&a| a == accent).unwrap_or(0) as i32);
+    let palette = window.global::<Palette>();
+    palette.set_accent(rgb(accent));
+    palette.set_info(rgb(accent));
+    palette.set_on_accent(contrast(accent).0);
+    // Background, surface, raised, divider, ink, muted, error and success.
+    let colors = if light {
+        [
+            0xf2f2f2, 0xffffff, 0xe6e6e6, 0xc8c8c8, 0x1c1c1c, 0x5f5f5f, 0xb3261e, 0x2e7d32,
+        ]
+    } else {
+        [
+            0x121212, 0x212121, 0x2f2f2f, 0x454545, 0xffffff, 0xbdbdbd, 0xcf6679, 0x4caf50,
+        ]
+    }
+    .map(rgb);
+    palette.set_background(colors[0]);
+    palette.set_surface(colors[1]);
+    palette.set_raised(colors[2]);
+    palette.set_divider(colors[3]);
+    palette.set_ink(colors[4]);
+    palette.set_muted(colors[5]);
+    palette.set_error(colors[6]);
+    palette.set_success(colors[7]);
+}
+
 fn contrast(color: u32) -> (Color, Color) {
     let [_, red, green, blue] = color.to_be_bytes();
     let luminance = 0.2126 * f32::from(red) + 0.7152 * f32::from(green) + 0.0722 * f32::from(blue);

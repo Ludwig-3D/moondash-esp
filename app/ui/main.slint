@@ -2,13 +2,13 @@ import { Glyphs, Icons, Label, Mdi, Palette } from "widgets.slint";
 import { I18n } from "i18n.slint";
 import { LanguageRow, NetworkRow, PrinterRow, SetupPage } from "setup.slint";
 import { Dash, FileRow, LaneRow, MotionRow, OptionRow, PrintTool, ShortcutRow, Swatch, TuneRow, UnitRow } from "dash.slint";
-import { ConfirmDialog, HomePage, MotionPage, OrientationDialog, SettingsPage, TunePage, ValueDialog } from "pages.slint";
+import { AppearanceDialog, ConfirmDialog, HomePage, MotionPage, OrientationDialog, SettingsPage, TunePage, ValueDialog } from "pages.slint";
 import { FilamentPage, LaneEditor, SpoolDialog, ToolLaneDialog } from "afc.slint";
 import { ShortcutEditor, ShortcutsPage } from "shortcuts.slint";
 import { DevPage } from "dev.slint";
 import { FileDialog, FilesPage } from "files.slint";
 export {
-    Dash, Glyphs, I18n, Icons, LaneRow, LanguageRow, NetworkRow, OptionRow, PrinterRow,
+    Dash, Glyphs, I18n, Icons, Palette, LaneRow, LanguageRow, NetworkRow, OptionRow, PrinterRow,
     ShortcutRow, Swatch, TuneRow, UnitRow, FileRow, PrintTool, MotionRow
 }
 
@@ -157,8 +157,8 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         alignment: center;
                         spacing: 8px;
-                        Mdi { text: tab == "tune" ? Icons.tune : tab == "filament" ? Icons.filament : Icons.cog; width: 24px; color: root.page == tab ? #ffffff : Palette.muted; }
-                        Label { text: I18n.text(tab); font-size: 16px; color: root.page == tab ? #ffffff : Palette.ink; }
+                        Mdi { text: tab == "tune" ? Icons.tune : tab == "filament" ? Icons.filament : Icons.cog; width: 24px; color: root.page == tab ? Palette.on-accent : Palette.muted; }
+                        Label { text: I18n.text(tab); font-size: 16px; color: root.page == tab ? Palette.on-accent : Palette.ink; }
                     }
                     tab-touch := TouchArea { clicked => { root.page = tab; } }
                 }
@@ -203,6 +203,7 @@ export component MainWindow inherits Window {
     }
     if root.dialog == "tool-lane": ToolLaneDialog { closed => { root.dialog = "file"; } }
     if root.dialog == "orientation": OrientationDialog { closed => { root.dialog = ""; } }
+    if root.dialog == "appearance": AppearanceDialog { closed => { root.dialog = ""; } }
     if root.dialog == "cancel": ConfirmDialog {
         title: I18n.text("cancel_question");
         detail: I18n.text("cancel_detail");

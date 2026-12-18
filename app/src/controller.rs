@@ -60,6 +60,10 @@ pub enum Command {
     },
     SetRotation(Rotation),
     SetCameraFps(u8),
+    SetTheme {
+        light: bool,
+        accent: u32,
+    },
     SetShortcuts(Vec<Shortcut>),
     Restart,
     /// Forgets all settings and restarts.
@@ -142,6 +146,11 @@ impl Controller {
                 }
                 Some(Command::SetCameraFps(fps)) => {
                     self.settings.camera_fps = fps;
+                    self.save();
+                }
+                Some(Command::SetTheme { light, accent }) => {
+                    self.settings.light = light;
+                    self.settings.accent = accent;
                     self.save();
                 }
                 Some(Command::SetShortcuts(shortcuts)) => {

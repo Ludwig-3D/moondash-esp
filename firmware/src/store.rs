@@ -36,6 +36,8 @@ impl Store {
             brightness: self.0.get_u8("brightness")?.unwrap_or(defaults.brightness),
             sleep_minutes: self.0.get_u8("sleep")?.unwrap_or(defaults.sleep_minutes),
             camera_fps: self.0.get_u8("camera_fps")?.unwrap_or(defaults.camera_fps),
+            light: self.0.get_u8("light")?.map_or(defaults.light, |light| light != 0),
+            accent: self.0.get_u32("accent")?.unwrap_or(defaults.accent),
             rotation: Rotation::from_degrees(
                 i32::from(self.0.get_u8("rotation")?.unwrap_or_default()) * 90,
             ),
@@ -57,7 +59,9 @@ impl Store {
             .set_u8("rotation", settings.rotation.quarters() as u8)?;
         self.0.set_u8("brightness", settings.brightness)?;
         self.0.set_u8("sleep", settings.sleep_minutes)?;
-        self.0.set_u8("camera_fps", settings.camera_fps)
+        self.0.set_u8("camera_fps", settings.camera_fps)?;
+        self.0.set_u8("light", settings.light.into())?;
+        self.0.set_u32("accent", settings.accent)
     }
 }
 

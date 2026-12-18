@@ -123,6 +123,11 @@ impl Rotation {
     }
 }
 
+/// The accent colors to choose from; the first is Moondash's blue.
+pub const ACCENTS: [u32; 8] = [
+    0x2196f3, 0x009688, 0x4caf50, 0xffc107, 0xff9800, 0xf44336, 0xe91e63, 0x9c27b0,
+];
+
 /// The camera pictures per second the device's chip can manage: which one it starts
 /// with, and how many can be chosen at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +159,10 @@ pub struct Settings {
     /// Camera pictures per second; 0 for the chip's default.
     pub camera_fps: u8,
     pub rotation: Rotation,
+    /// Light colors instead of dark ones.
+    pub light: bool,
+    /// One of `ACCENTS`, as 0xRRGGBB.
+    pub accent: u32,
     /// Macros on the dashboard's action bar.
     pub shortcuts: Vec<Shortcut>,
 }
@@ -169,6 +178,8 @@ impl Default for Settings {
             sleep_minutes: 0,
             camera_fps: 0,
             rotation: Rotation::default(),
+            light: false,
+            accent: ACCENTS[0],
             shortcuts: Vec::new(),
         }
     }

@@ -225,6 +225,10 @@ fn main() {
         ("files-mapped", &simulated, "files", 0, "file"),
         ("home-simulated", &simulated, "home", 0, ""),
         ("home-usage", &printing, "home", 0, ""),
+        ("home-light", &printing, "home", 0, ""),
+        ("filament-light", &printing, "filament", 0, ""),
+        ("motion-light", &idle, "motion", 0, ""),
+        ("settings-appearance", &printing, "settings", 0, "appearance"),
         ("tune-advance", &printing, "tune", 0, "tune"),
         ("settings", &printing, "settings", 0, ""),
         ("settings-update", &updatable, "settings", 0, ""),
@@ -263,6 +267,8 @@ fn main() {
             password: "a password".into(),
             host: "192.168.1.50".into(),
             rotation,
+            light: name.ends_with("-light") || name == "settings-appearance",
+            accent: if name == "settings-appearance" { 0xff9800 } else { 0x2196f3 },
             shortcuts: if name == "home-plain" || name == "shortcuts-empty" {
                 Vec::new()
             } else {
