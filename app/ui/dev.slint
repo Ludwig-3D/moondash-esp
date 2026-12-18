@@ -9,47 +9,13 @@ component SimulationRow inherits ListRow {
     trailing-color: root.on ? Palette.error : Palette.accent;
 }
 
-// How much of something is used, as a bar.
-component UsageBar inherits VerticalLayout {
-    in property <string> name;
-    // From 0 to 1, or negative while unknown.
-    in property <float> share;
-    in property <string> amount;
-    in property <string> detail;
-    private property <color> level: root.share > 0.9 ? Palette.error : root.share > 0.75 ? #ffb74d : Palette.accent;
-    spacing: 4px;
-    HorizontalLayout {
-        spacing: 8px;
-        Label { text: root.name; font-weight: 600; horizontal-stretch: 1; }
-        if root.amount != "": Label { text: root.amount; color: Palette.muted; font-size: 13px; }
-        Label {
-            text: root.share < 0 ? "–" : Math.round(root.share * 100) + " %";
-            color: root.share < 0 ? Palette.muted : root.level;
-            font-size: 13px;
-            font-weight: 600;
-        }
-    }
-    Rectangle {
-        height: 8px;
-        border-radius: 4px;
-        background: Palette.raised;
-        Rectangle {
-            x: 0px;
-            width: parent.width * max(0, root.share);
-            border-radius: 4px;
-            background: root.level;
-        }
-    }
-    if root.detail != "": Label { text: root.detail; color: Palette.muted; font-size: 12px; }
-}
-
-// A small value with its name above it.
-component Stat inherits VerticalLayout {
+// A name and its value on one line.
+component InfoRow inherits HorizontalLayout {
     in property <string> name;
     in property <string> value;
-    horizontal-stretch: 1;
-    Label { text: root.name; color: Palette.muted; font-size: 12px; }
-    Label { text: root.value; font-size: 14px; }
+    spacing: 8px;
+    Label { text: root.name; color: Palette.muted; font-size: 13px; horizontal-stretch: 1; }
+    Label { text: root.value; font-size: 13px; horizontal-alignment: right; }
 }
 
 // Memory, uptime and the last start of the device.
@@ -66,27 +32,27 @@ component DeviceCard inherits Rectangle {
             Label { text: I18n.text("dev_device"); font-size: 16px; horizontal-stretch: 1; }
             Label { text: Dash.device.board; color: Palette.muted; font-size: 13px; }
         }
-        for load[core] in Dash.device.cpu: UsageBar {
-            name: I18n.text("dev_core") + " " + core;
-            share: load < 0 ? -1 : load / 100;
-        }
-        UsageBar {
-            name: "RAM";
-            share: Dash.device.ram-total > 0 ? Dash.device.ram-used / Dash.device.ram-total : 0;
-            amount: Dash.device.ram-used + " / " + Dash.device.ram-total + " KB";
-            detail: I18n.text("dev_ram_lowest") + " " + Dash.device.ram-lowest + " KB · "
-                + I18n.text("dev_ram_largest") + " " + Dash.device.ram-largest + " KB";
-        }
-        UsageBar {
-            name: "PSRAM";
-            share: Dash.device.psram-total > 0 ? Dash.device.psram-used / Dash.device.psram-total : 0;
-            amount: Dash.device.psram-used + " / " + Dash.device.psram-total + " KB";
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            Stat { name: I18n.text("dev_uptime"); value: Dash.device.uptime; }
-            Stat { name: I18n.text("dev_stack"); value: Dash.device.stack-free + " KB"; }
-            Stat { name: I18n.text("dev_started"); value: Dash.device.started; }
+        VerticalLayout {
+            spacing: 4px;
+            for load[core] in Dash.device.cpu: InfoRow {
+                name: I18n.text("dev_core") + " " + core;
+                value: load < 0 ? "–" : load + " %";
+            }
+            InfoRow {
+                name: "RAM";
+                value: Dash.device.ram-used + " / " + Dash.device.ram-total + " KB ("
+                    + (Dash.device.ram-total > 0 ? Math.round(100 * Dash.device.ram-used / Dash.device.ram-total) : 0) + " %)";
+            }
+            InfoRow { name: I18n.text("dev_ram_lowest"); value: Dash.device.ram-lowest + " KB"; }
+            InfoRow { name: I18n.text("dev_ram_largest"); value: Dash.device.ram-largest + " KB"; }
+            InfoRow {
+                name: "PSRAM";
+                value: Dash.device.psram-used + " / " + Dash.device.psram-total + " KB ("
+                    + (Dash.device.psram-total > 0 ? Math.round(100 * Dash.device.psram-used / Dash.device.psram-total) : 0) + " %)";
+            }
+            InfoRow { name: I18n.text("dev_stack"); value: Dash.device.stack-free + " KB"; }
+            InfoRow { name: I18n.text("dev_uptime"); value: Dash.device.uptime; }
+            InfoRow { name: I18n.text("dev_started"); value: Dash.device.started; }
         }
         if Dash.device.crash != "": Rectangle {
             height: crash.preferred-height;
