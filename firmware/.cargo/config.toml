@@ -15,6 +15,7 @@ build-std = ["std", "panic_abort"]
 
 [env]
 MCU = "esp32s3"
+LDPROXY_LOG = { value = "warn", force = false }
 ESP_IDF_SDKCONFIG_DEFAULTS = "sdkconfig.defaults;boards/wt32-sc01-plus/sdkconfig.defaults"
 ESP_IDF_VERSION = "v5.5.7"
 ESP_IDF_TOOLS_INSTALL_DIR = "workspace"

@@ -7,7 +7,7 @@ use esp_idf_svc::{
         ClientConfiguration as IpClientConfiguration, Configuration as IpConfiguration,
         DHCPClientSettings,
     },
-    netif::{EspNetif, NetifConfiguration, NetifStack},
+    netif::{EspNetif, NetifConfiguration},
     nvs::EspDefaultNvsPartition,
     sys::{self, EspError},
     wifi::{
@@ -74,7 +74,7 @@ impl Wifi {
             wifi,
             sta_netif,
             #[cfg(esp_idf_esp_wifi_softap_support)]
-            EspNetif::new(NetifStack::Ap)?,
+            EspNetif::new(esp_idf_svc::netif::NetifStack::Ap)?,
         )?;
         driver.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
         driver.start()?;

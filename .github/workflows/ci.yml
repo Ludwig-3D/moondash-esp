@@ -1,4 +1,4 @@
-# Builds the firmware of each board on every commit and links the image in the run summary.
+# Builds the firmware of each board on every commit and keeps the images as artifacts.
 name: CI
 
 on:
@@ -45,13 +45,7 @@ jobs:
             ../moondash-esp-${{ matrix.board }}.bin
 
       - uses: actions/upload-artifact@v7.0.2
-        id: upload
         with:
           name: moondash-esp-${{ matrix.board }}
           path: moondash-esp-${{ matrix.board }}.bin
           if-no-files-found: error
-
-      - name: Add image link to summary
-        env:
-          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-        run: printf '[Download firmware image](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
