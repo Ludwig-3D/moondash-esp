@@ -113,6 +113,9 @@ pub fn attach(
                 window.set_dialog(SharedString::default());
             }
             new_filament.update(&state.printer);
+            if new_filament.colored_elsewhere(&window, &state.printer) {
+                window.set_dialog(SharedString::default());
+            }
             if state.printer.afc != shown.printer.afc {
                 files
                     .borrow()
@@ -135,6 +138,7 @@ pub fn attach(
         {
             window.global::<Dash>().set_asleep(false);
             open_lane(&window, &shared, &lane);
+            new_filament.opened = Some(lane);
         }
         preview.update(&window, &shown);
         files.borrow_mut().update(&window);
@@ -965,6 +969,9 @@ fn show_shortcuts(window: &MainWindow, shortcuts: &[Shortcut], printer: &Printer
 struct NewFilament {
     present: HashMap<String, bool>,
     waiting: HashSet<String>,
+    /// The lane whose dialog opened by itself; it closes again once another tool,
+    /// such as the web interface, gives the lane a color.
+    opened: Option<String>,
 }
 
 impl NewFilament {
@@ -989,6 +996,28 @@ impl NewFilament {
             present.insert(name.into(), filled);
         }
         self.present = present;
+    }
+
+    /// Whether the dialog that opened for new filament should close, as its lane got
+    /// a color elsewhere.
+    fn colored_elsewhere(&mut self, window: &MainWindow, printer: &Printer) -> bool {
+        let Some(name) = &self.opened else {
+            return false;
+        };
+        if window.get_dialog() != "lane" || window.global::<Dash>().get_edit_lane().name != name {
+            self.opened = None;
+            return false;
+        }
+        let colored = printer
+            .afc
+            .as_ref()
+            .and_then(|afc| afc.lane(name))
+            .is_some_and(|lane| lane.color.is_some());
+        if !colored || window.global::<Dash>().get_saving() {
+            return false;
+        }
+        self.opened = None;
+        true
     }
 
     /// The lane whose dialog should open now.
